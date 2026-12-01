@@ -34,6 +34,22 @@ tracing = { version = "0.1", features = ["max_level_debug", "release_max_level_w
 
 bevy_remote = { version = "0.20", optional = true }
 
+# Export of Tiled custom property types (`--export-tiled-properties`), dev-only.
+# See `src/plugins/tiled_types_export.rs`.
+regex = { version = "1", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
+# Command line parsing of the dev flags, so unknown flags are diagnosed. Dev-only
+# (release builds have no flags); see `src/cli.rs`.
+clap = { version = "4", default-features = false, features = [
+  "std",
+  "derive",
+  "help",
+  "usage",
+  "error-context",
+  "suggestions",
+], optional = true }
+
 [features]
 default = [
   # Default to a native dev build.
@@ -57,6 +73,12 @@ dev = [
   "bevy/bevy_ui_debug",
   # Improve error messages coming from Bevy
   "bevy/track_location",
+  # Export Tiled custom property types.
+  "dep:regex",
+  "dep:serde",
+  "dep:serde_json",
+  # Parse the command line.
+  "dep:clap",
 ]
 
 [lints.clippy]

@@ -19,6 +19,11 @@ mod prelude {
 
 pub struct AppPlugin;
 
+/// Dev-only: exports the registered types matching the exporter's filters as
+/// Tiled custom property types. See `plugins::tiled_types_export`.
+#[cfg(feature = "dev")]
+pub use plugins::tiled_types_export::export_tiled_types;
+
 impl Plugin for AppPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((

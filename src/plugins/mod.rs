@@ -5,4 +5,6 @@ pub(super) mod defaults;
 pub(super) mod entity;
 pub(super) mod game;
 pub(super) mod input;
+#[cfg(feature = "dev")]
+pub(super) mod tiled_types_export;
 pub(super) mod tiling;
