@@ -22,16 +22,18 @@
 //! (or absolute), defaulting to `tiled_properties.json`. The export reflects
 //! types only, so no plugin is built and no display is needed.
 //!
-//! Nothing is hardcoded per type, following `bevy_ecs_tiled`: every type
-//! registered for reflection (see `components::register_reflected`) whose type
-//! path matches a [`TYPE_FILTERS`] regex is exported, together with every
-//! non-primitive type its fields need (nested structs, enums, lists, arrays,
-//! maps, sets, and tuples). Extending the feature only means extending the
-//! filters.
+//! Which types are exported follows `bevy_ecs_tiled`, with two filter lists:
+//! [`TYPE_FILTERS`] picks the candidate types by type path, and the
+//! [`USE_AS_FILTERS`] regexes decide the Tiled "use as" contexts each
+//! candidate is exported with. A candidate matching no context is not
+//! exported, and with every filter empty (the default) nothing is exported;
+//! extend the filters to turn exports on, e.g. `(UseAs::Property,
+//! &[r"^jms::"])`. Types a candidate references are exported along with it
+//! as properties, which Tiled requires to resolve its members.
 
 use std::{
     borrow::Cow,
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, hash_map::Entry},
     fmt::{self, Display, Formatter},
     fs,
     io::{self, BufWriter, Write},
@@ -62,15 +64,36 @@ use serde_json::{Value, json};
 /// Color of the exported classes in Tiled's editor.
 const DEFAULT_COLOR: &str = "#000000";
 
-/// Type-path regexes deciding which registered types are exported, matched
-/// against full type paths such as `jms::components::tile::Tile`. To export
-/// more types (of this crate or of Bevy), extend this list.
-const TYPE_FILTERS: &[&str] = &[r"^jms::"];
-
-/// Classes exported from this module are usable as custom properties only.
+/// "Use as" of the classes that exist only as members of another exported
+/// type (enum variant classes, map items): Tiled resolves member references
+/// only among types usable as properties.
 const USE_AS_PROPERTY: [UseAs; 1] = [UseAs::Property];
 
-/// Exports the types registered for reflection and matching [`TYPE_FILTERS`]
+/// Type-path regexes deciding which registered types are export candidates,
+/// matched against full type paths such as `jms::components::tile::Tile`.
+/// The "use as" filters ([`USE_AS_FILTERS`]) then decide which candidates are
+/// exported and how. To consider more types (of this crate or of Bevy),
+/// extend this list.
+const TYPE_FILTERS: &[&str] = &[r"^jms::"];
+
+/// "Use as" contexts of Tiled's custom types, each with the type-path regexes
+/// selecting the candidates ([`TYPE_FILTERS`]) exported for that context. A
+/// type is exported with every context matching it, and matching none means
+/// it is not exported at all. All filters are empty here, so nothing is
+/// exported until at least one is configured.
+const USE_AS_FILTERS: &[(UseAs, &[&str])] = &[
+    (UseAs::Property, &[r"::GridPos", r"::GamePos"]),
+    (UseAs::Map, &[]),
+    (UseAs::Layer, &[]),
+    (UseAs::Object, &[r"::PlayerSpawn"]),
+    (UseAs::Tile, &[]),
+    (UseAs::Tileset, &[]),
+    (UseAs::WangColor, &[]),
+    (UseAs::WangSet, &[]),
+    (UseAs::Project, &[]),
+];
+
+/// Exports the types registered for reflection and selected by the filters
 /// as Tiled custom property types to `path`, creating its parent directories
 /// if needed.
 ///
@@ -83,8 +106,18 @@ pub fn export_tiled_types(path: &Path) -> io::Result<()> {
     crate::components::register_reflected(&mut app);
 
     let registry = app.world().resource::<AppTypeRegistry>().read();
-    let filter = RegexSet::new(TYPE_FILTERS).expect("TYPE_FILTERS holds invalid regexes");
-    let exports = TypeExports::from_registry(&registry, &filter).into_vec();
+    let type_filter = RegexSet::new(TYPE_FILTERS).expect("TYPE_FILTERS holds invalid regexes");
+    let use_as_filters = USE_AS_FILTERS
+        .iter()
+        .map(|(use_as, patterns)| {
+            (
+                *use_as,
+                RegexSet::new(patterns.iter().copied())
+                    .expect("USE_AS_FILTERS holds invalid regexes"),
+            )
+        })
+        .collect::<Vec<_>>();
+    let exports = TypeExports::from_registry(&registry, &type_filter, &use_as_filters).into_vec();
 
     if let Some(parent) = path
         .parent()
@@ -104,6 +137,89 @@ pub fn export_tiled_types(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// The types selected for export, with the "use as" contexts each is
+/// exported for.
+#[derive(Default)]
+struct Selection {
+    contexts: HashMap<&'static str, Vec<UseAs>>,
+    /// Selected paths in discovery order (candidates sorted by type path,
+    /// then the types they reference).
+    order: Vec<&'static str>,
+}
+
+impl Selection {
+    /// Selects `type_path` (if new) and adds `use_as` to its contexts.
+    /// Returns whether the type is new, so the types it references are only
+    /// walked once.
+    fn select(&mut self, type_path: &'static str, use_as: Vec<UseAs>) -> bool {
+        match self.contexts.entry(type_path) {
+            Entry::Vacant(entry) => {
+                entry.insert(use_as);
+                self.order.push(type_path);
+                true
+            }
+            Entry::Occupied(mut entry) => {
+                let contexts = entry.get_mut();
+                for context in use_as {
+                    if !contexts.contains(&context) {
+                        contexts.push(context);
+                    }
+                }
+                false
+            }
+        }
+    }
+
+    fn contains(&self, type_path: &str) -> bool {
+        self.contexts.contains_key(type_path)
+    }
+
+    fn use_as(&self, type_path: &str) -> Vec<UseAs> {
+        self.contexts.get(type_path).cloned().unwrap_or_default()
+    }
+
+    /// All selected type paths, dependencies before dependents.
+    fn in_dependency_order(&self, registry: &TypeRegistry) -> Vec<&'static str> {
+        let mut sorted = Vec::with_capacity(self.order.len());
+        let mut done = HashSet::new();
+        for path in &self.order {
+            visit_dependencies(path, registry, self, &mut done, &mut sorted);
+        }
+        sorted
+    }
+}
+
+/// Depth-first post-order: pushes `type_path` after the selected types it
+/// depends on. Self-references are broken by `done`.
+fn visit_dependencies(
+    type_path: &'static str,
+    registry: &TypeRegistry,
+    selection: &Selection,
+    done: &mut HashSet<&'static str>,
+    sorted: &mut Vec<&'static str>,
+) {
+    if !done.insert(type_path) {
+        return;
+    }
+    if let Some(registration) = registry.get_with_type_path(type_path) {
+        for dependency in direct_dependencies(registration) {
+            if selection.contains(dependency) {
+                visit_dependencies(dependency, registry, selection, done, sorted);
+            }
+        }
+    }
+    sorted.push(type_path);
+}
+
+/// The "use as" contexts whose filters match `type_path`.
+fn use_as_for(type_path: &str, filters: &[(UseAs, RegexSet)]) -> Vec<UseAs> {
+    filters
+        .iter()
+        .filter(|(_, filter)| filter.is_match(type_path))
+        .map(|(use_as, _)| *use_as)
+        .collect()
+}
+
 /// The Tiled exports built from a [`TypeRegistry`].
 #[derive(Default)]
 struct TypeExports {
@@ -115,10 +231,19 @@ struct TypeExports {
 }
 
 impl TypeExports {
-    /// Exports every registered component, resource, or bundle whose type
-    /// path matches `filter`, with the types they need exported before them.
-    fn from_registry(registry: &TypeRegistry, filter: &RegexSet) -> Self {
-        let mut out = Self::default();
+    /// Exports every registered component, resource, or bundle matching
+    /// `type_filter`, with the "use as" contexts selected by
+    /// `use_as_filters`, and the types they reference exported along.
+    fn from_registry(
+        registry: &TypeRegistry,
+        type_filter: &RegexSet,
+        use_as_filters: &[(UseAs, RegexSet)],
+    ) -> Self {
+        // Selection comes first: a type's "use as" is the union of every
+        // context it is exported for, which is only known once every
+        // candidate has been seen, since a type may be both a candidate and
+        // a member of another one.
+        let mut selection = Selection::default();
 
         // Sorted walk, so the generated ids are stable across runs.
         let mut registrations = registry.iter().collect::<Vec<_>>();
@@ -134,41 +259,71 @@ impl TypeExports {
                 continue;
             }
             let type_path = top_level.type_info().type_path();
-            if !filter.is_match(type_path) || out.exports.contains_key(type_path) {
+            if !type_filter.is_match(type_path) || selection.contains(type_path) {
                 continue;
             }
 
-            // Export the type together with its transitive dependencies, leaf
-            // types first. If any of them cannot be exported, none is.
-            let mut to_export: Vec<&TypeRegistration> = dependencies(top_level, registry)
-                .into_iter()
-                .filter(|dependency| !out.exports.contains_key(*dependency))
-                .filter_map(|dependency| registry.get_with_type_path(dependency))
-                .collect();
-            to_export.push(top_level);
-
-            let mut failed = false;
-            for registration in &to_export {
-                let path = registration.type_info().type_path();
-                match out.generate_export(registration, registry) {
-                    Ok(exports) => {
-                        out.exports.insert(path, exports);
-                    }
-                    Err(err) => {
-                        eprintln!("skipped '{path}': {err}");
-                        failed = true;
-                        break;
-                    }
-                }
+            // A candidate matching no "use as" is not exported.
+            let own = use_as_for(type_path, use_as_filters);
+            if own.is_empty() {
+                eprintln!("'{type_path}' matches no 'use as' filter; not exported");
+                continue;
             }
-            if failed {
-                eprintln!("'{type_path}' will not be exported");
-                for registration in &to_export {
-                    out.exports.remove(registration.type_info().type_path());
+            selection.select(type_path, own);
+
+            // The types a candidate references are members of it, and Tiled
+            // resolves member references only among types usable as
+            // properties: they are exported as properties, plus any context
+            // matching them.
+            let mut queue = vec![top_level];
+            while let Some(registration) = queue.pop() {
+                for dependency in direct_dependencies(registration) {
+                    let Some(dependency) = registry.get_with_type_path(dependency) else {
+                        continue;
+                    };
+                    let dependency_path = dependency.type_info().type_path();
+                    let mut use_as = use_as_for(dependency_path, use_as_filters);
+                    if !use_as.contains(&UseAs::Property) {
+                        use_as.push(UseAs::Property);
+                    }
+                    if selection.select(dependency_path, use_as) {
+                        queue.push(dependency);
+                    }
                 }
             }
         }
 
+        // Generation, dependencies before dependents. A type that cannot be
+        // exported also takes out the types depending on it, which would
+        // otherwise reference a missing class in Tiled.
+        let mut out = Self::default();
+        let mut skipped = HashSet::new();
+        for type_path in selection.in_dependency_order(registry) {
+            if skipped.contains(type_path) {
+                continue;
+            }
+            let registration = registry
+                .get_with_type_path(type_path)
+                .expect("selected types are registered");
+            if direct_dependencies(registration)
+                .iter()
+                .any(|dependency| skipped.contains(dependency))
+            {
+                eprintln!("'{type_path}' will not be exported: it depends on a skipped type");
+                skipped.insert(type_path);
+                continue;
+            }
+            let use_as = selection.use_as(type_path);
+            match out.generate_export(registration, registry, use_as) {
+                Ok(exports) => {
+                    out.exports.insert(type_path, exports);
+                }
+                Err(err) => {
+                    eprintln!("skipped '{type_path}': {err}");
+                    skipped.insert(type_path);
+                }
+            }
+        }
         out
     }
 
@@ -190,19 +345,22 @@ impl TypeExports {
         &mut self,
         registration: &TypeRegistration,
         registry: &TypeRegistry,
+        use_as: Vec<UseAs>,
     ) -> ExportResult {
         let boxed_default = registration.data::<ReflectDefault>().map(|d| d.default());
         let default_value = boxed_default.as_deref().map(|v| v.as_partial_reflect());
 
         match registration.type_info() {
-            TypeInfo::Struct(info) => self.generate_struct_export(info, default_value),
-            TypeInfo::TupleStruct(info) => self.generate_tuple_struct_export(info, default_value),
-            TypeInfo::Tuple(info) => self.generate_tuple_export(info, default_value),
-            TypeInfo::List(info) => self.generate_list_export(info, registry),
-            TypeInfo::Array(info) => self.generate_array_export(info, registry),
-            TypeInfo::Map(info) => self.generate_map_export(info, registry),
-            TypeInfo::Set(info) => self.generate_set_export(info, registry),
-            TypeInfo::Enum(info) => self.generate_enum_export(info, default_value),
+            TypeInfo::Struct(info) => self.generate_struct_export(info, default_value, use_as),
+            TypeInfo::TupleStruct(info) => {
+                self.generate_tuple_struct_export(info, default_value, use_as)
+            }
+            TypeInfo::Tuple(info) => self.generate_tuple_export(info, default_value, use_as),
+            TypeInfo::List(info) => self.generate_list_export(info, registry, use_as),
+            TypeInfo::Array(info) => self.generate_array_export(info, registry, use_as),
+            TypeInfo::Map(info) => self.generate_map_export(info, registry, use_as),
+            TypeInfo::Set(info) => self.generate_set_export(info, registry, use_as),
+            TypeInfo::Enum(info) => self.generate_enum_export(info, default_value, use_as),
             TypeInfo::Opaque(_) => Ok(vec![]),
         }
     }
@@ -211,12 +369,13 @@ impl TypeExports {
         &mut self,
         info: &StructInfo,
         default_value: Option<&dyn PartialReflect>,
+        use_as: Vec<UseAs>,
     ) -> ExportResult {
         Ok(vec![TypeExport {
             id: self.next_id(),
             name: info.type_path().to_string(),
             type_data: TypeData::Class(Class {
-                use_as: USE_AS_PROPERTY.to_vec(),
+                use_as,
                 color: DEFAULT_COLOR.to_string(),
                 draw_fill: true,
                 members: info
@@ -239,12 +398,13 @@ impl TypeExports {
         &mut self,
         info: &TupleStructInfo,
         default_value: Option<&dyn PartialReflect>,
+        use_as: Vec<UseAs>,
     ) -> ExportResult {
         Ok(vec![TypeExport {
             id: self.next_id(),
             name: info.type_path().to_string(),
             type_data: TypeData::Class(Class {
-                use_as: USE_AS_PROPERTY.to_vec(),
+                use_as,
                 color: DEFAULT_COLOR.to_string(),
                 draw_fill: true,
                 members: info
@@ -267,12 +427,13 @@ impl TypeExports {
         &mut self,
         info: &TupleInfo,
         default_value: Option<&dyn PartialReflect>,
+        use_as: Vec<UseAs>,
     ) -> ExportResult {
         Ok(vec![TypeExport {
             id: self.next_id(),
             name: info.type_path().to_string(),
             type_data: TypeData::Class(Class {
-                use_as: USE_AS_PROPERTY.to_vec(),
+                use_as,
                 color: DEFAULT_COLOR.to_string(),
                 draw_fill: true,
                 members: info
@@ -292,14 +453,19 @@ impl TypeExports {
     }
 
     /// A fixed-size array exports as a class with one member per cell.
-    fn generate_array_export(&mut self, info: &ArrayInfo, registry: &TypeRegistry) -> ExportResult {
+    fn generate_array_export(
+        &mut self,
+        info: &ArrayInfo,
+        registry: &TypeRegistry,
+        use_as: Vec<UseAs>,
+    ) -> ExportResult {
         let (type_field, property_type) = item_field_type(&info.item_ty(), registry)?;
 
         Ok(vec![TypeExport {
             id: self.next_id(),
             name: info.type_path().to_string(),
             type_data: TypeData::Class(Class {
-                use_as: USE_AS_PROPERTY.to_vec(),
+                use_as,
                 color: DEFAULT_COLOR.to_string(),
                 draw_fill: true,
                 members: (0..info.capacity())
@@ -316,14 +482,19 @@ impl TypeExports {
 
     /// A list (`Vec<T>`) exports as a class holding a list member with one
     /// item of the element type.
-    fn generate_list_export(&mut self, info: &ListInfo, registry: &TypeRegistry) -> ExportResult {
+    fn generate_list_export(
+        &mut self,
+        info: &ListInfo,
+        registry: &TypeRegistry,
+        use_as: Vec<UseAs>,
+    ) -> ExportResult {
         let (type_field, property_type) = item_field_type(&info.item_ty(), registry)?;
 
         Ok(vec![TypeExport {
             id: self.next_id(),
             name: info.type_path().to_string(),
             type_data: TypeData::Class(Class {
-                use_as: USE_AS_PROPERTY.to_vec(),
+                use_as,
                 color: DEFAULT_COLOR.to_string(),
                 draw_fill: true,
                 members: vec![Member {
@@ -342,7 +513,12 @@ impl TypeExports {
 
     /// A map exports as a class holding a list of `{key, value}` items, with
     /// the item class exported alongside.
-    fn generate_map_export(&mut self, info: &MapInfo, registry: &TypeRegistry) -> ExportResult {
+    fn generate_map_export(
+        &mut self,
+        info: &MapInfo,
+        registry: &TypeRegistry,
+        use_as: Vec<UseAs>,
+    ) -> ExportResult {
         let (key_type_field, key_property_type) = item_field_type(&info.key_ty(), registry)?;
         let (value_type_field, value_property_type) = item_field_type(&info.value_ty(), registry)?;
         let item_name = format!("{}:::MapItem", info.type_path());
@@ -376,7 +552,7 @@ impl TypeExports {
                 id: self.next_id(),
                 name: info.type_path().to_string(),
                 type_data: TypeData::Class(Class {
-                    use_as: USE_AS_PROPERTY.to_vec(),
+                    use_as,
                     color: DEFAULT_COLOR.to_string(),
                     draw_fill: true,
                     members: vec![Member {
@@ -395,14 +571,19 @@ impl TypeExports {
         ])
     }
 
-    fn generate_set_export(&mut self, info: &SetInfo, registry: &TypeRegistry) -> ExportResult {
+    fn generate_set_export(
+        &mut self,
+        info: &SetInfo,
+        registry: &TypeRegistry,
+        use_as: Vec<UseAs>,
+    ) -> ExportResult {
         let (type_field, property_type) = item_field_type(&info.value_ty(), registry)?;
 
         Ok(vec![TypeExport {
             id: self.next_id(),
             name: info.type_path().to_string(),
             type_data: TypeData::Class(Class {
-                use_as: USE_AS_PROPERTY.to_vec(),
+                use_as,
                 color: DEFAULT_COLOR.to_string(),
                 draw_fill: true,
                 members: vec![Member {
@@ -427,6 +608,7 @@ impl TypeExports {
         &mut self,
         info: &EnumInfo,
         default_value: Option<&dyn PartialReflect>,
+        use_as: Vec<UseAs>,
     ) -> ExportResult {
         // An extra ':' keeps the name clear of a variant named "Variant" and
         // sorts the member first in Tiled's editor.
@@ -516,41 +698,13 @@ impl TypeExports {
             id: self.next_id(),
             name: info.type_path().to_string(),
             type_data: TypeData::Class(Class {
-                use_as: USE_AS_PROPERTY.to_vec(),
+                use_as,
                 color: DEFAULT_COLOR.to_string(),
                 draw_fill: true,
                 members,
             }),
         });
         Ok(out)
-    }
-}
-
-/// All transitive dependencies of `registration`, leaf types first, without
-/// duplicates and without `registration` itself (so self-references cannot
-/// cycle).
-fn dependencies(registration: &TypeRegistration, registry: &TypeRegistry) -> Vec<&'static str> {
-    let mut visited = HashSet::from([registration.type_info().type_path()]);
-    let mut out = Vec::new();
-    collect_dependencies(registration, registry, &mut visited, &mut out);
-    out
-}
-
-fn collect_dependencies(
-    registration: &TypeRegistration,
-    registry: &TypeRegistry,
-    visited: &mut HashSet<&'static str>,
-    out: &mut Vec<&'static str>,
-) {
-    for dependency in direct_dependencies(registration) {
-        if !visited.insert(dependency) {
-            continue;
-        }
-        if let Some(registration) = registry.get_with_type_path(dependency) {
-            collect_dependencies(registration, registry, visited, out);
-        }
-        // Post-order: after the dependency's own dependencies.
-        out.push(dependency);
     }
 }
 
@@ -705,24 +859,20 @@ fn value_to_json(value: &dyn PartialReflect) -> Value {
             "bevy_platform::hash::Hashed<alloc::borrow::Cow<str>, bevy_platform::hash::FixedHasher>",
             ReflectRef::Opaque(_),
         ) => json!(""),
-        ("bevy_color::color::Color", _) => {
-            json!(format!(
-                "#{:08x}",
-                value
-                    .try_downcast_ref::<Color>()
-                    .unwrap()
-                    .to_linear()
-                    .as_u32()
-            ))
-        }
-        ("std::path::PathBuf", ReflectRef::Opaque(v)) => {
-            json!(
-                v.try_downcast_ref::<PathBuf>()
-                    .unwrap()
-                    .display()
-                    .to_string()
-            )
-        }
+        ("bevy_color::color::Color", _) => json!(format!(
+            "#{:08x}",
+            value
+                .try_downcast_ref::<Color>()
+                .unwrap()
+                .to_linear()
+                .as_u32()
+        )),
+        ("std::path::PathBuf", ReflectRef::Opaque(v)) => json!(
+            v.try_downcast_ref::<PathBuf>()
+                .unwrap()
+                .display()
+                .to_string()
+        ),
         // Asset handles have no meaningful default file.
         (path, _) if path.starts_with("bevy_asset::handle::Handle") => json!(""),
         // An enum's variant is held by the ':variant' member instead.
@@ -883,10 +1033,16 @@ enum FieldType {
     Class,
 }
 
-#[derive(Serialize, Clone, Copy)]
+#[derive(Serialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 enum UseAs {
-    /// The only use the exporter emits. Tiled also accepts map, layer,
-    /// object, tile, tileset, wangcolor, wangset, and project.
     Property,
+    Map,
+    Layer,
+    Object,
+    Tile,
+    Tileset,
+    WangColor,
+    WangSet,
+    Project,
 }

@@ -13,43 +13,19 @@
         {
             "color": "#ff000000",
             "drawFill": true,
-            "id": 1,
+            "id": 11,
             "members": [
             ],
-            "name": "jms::components::entity::Character",
+            "name": "jms::components::entity::PlayerSpawn",
             "type": "class",
             "useAs": [
-                "property"
+                "object"
             ]
         },
         {
             "color": "#ff000000",
             "drawFill": true,
-            "id": 2,
-            "members": [
-            ],
-            "name": "jms::components::entity::DynamicPosEntity",
-            "type": "class",
-            "useAs": [
-                "property"
-            ]
-        },
-        {
-            "color": "#ff000000",
-            "drawFill": true,
-            "id": 3,
-            "members": [
-            ],
-            "name": "jms::components::entity::Player",
-            "type": "class",
-            "useAs": [
-                "property"
-            ]
-        },
-        {
-            "color": "#ff000000",
-            "drawFill": true,
-            "id": 4,
+            "id": 12,
             "members": [
                 {
                     "name": "x",
@@ -76,7 +52,7 @@
         {
             "color": "#ff000000",
             "drawFill": true,
-            "id": 5,
+            "id": 13,
             "members": [
                 {
                     "name": "col",
@@ -95,89 +71,6 @@
                 }
             ],
             "name": "jms::components::grid_pos::GridPos",
-            "type": "class",
-            "useAs": [
-                "property"
-            ]
-        },
-        {
-            "color": "#ff000000",
-            "drawFill": true,
-            "id": 6,
-            "members": [
-            ],
-            "name": "jms::components::tile::Tile",
-            "type": "class",
-            "useAs": [
-                "property"
-            ]
-        },
-        {
-            "color": "#ff000000",
-            "drawFill": true,
-            "id": 7,
-            "members": [
-                {
-                    "name": "floor",
-                    "type": "int",
-                    "value": 0
-                }
-            ],
-            "name": "jms::components::tile::TileIndex",
-            "type": "class",
-            "useAs": [
-                "property"
-            ]
-        },
-        {
-            "id": 8,
-            "name": "jms::components::tile::TileState:::Variant",
-            "storageType": "string",
-            "type": "enum",
-            "values": [
-                "Blocked",
-                "Obstructed",
-                "Free"
-            ],
-            "valuesAsFlags": false
-        },
-        {
-            "color": "#ff000000",
-            "drawFill": true,
-            "id": 9,
-            "members": [
-                {
-                    "name": "0",
-                    "type": "object",
-                    "value": 0
-                }
-            ],
-            "name": "jms::components::tile::TileState::Blocked",
-            "type": "class",
-            "useAs": [
-                "property"
-            ]
-        },
-        {
-            "color": "#ff000000",
-            "drawFill": true,
-            "id": 10,
-            "members": [
-                {
-                    "name": ":variant",
-                    "propertyType": "jms::components::tile::TileState:::Variant",
-                    "type": "string",
-                    "value": "Free"
-                },
-                {
-                    "name": "Blocked",
-                    "propertyType": "jms::components::tile::TileState::Blocked",
-                    "type": "class",
-                    "value": {
-                    }
-                }
-            ],
-            "name": "jms::components::tile::TileState",
             "type": "class",
             "useAs": [
                 "property"
