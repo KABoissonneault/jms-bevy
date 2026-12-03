@@ -1,8 +1,8 @@
 //! The hex map, loaded from a Tiled map and spawned as one entity per tile to
 //! exercise grid and layer rendering, and registers the `HexStorage`
-//! observers that make the spawned grid queryable. A reference occupant from
-//! the tiling plan then stands on the topmost tile at one spot, and `QWEASD`
-//! steps it one hex per press through the [`MoveEntity`] command. See
+//! observers that make the spawned grid queryable. The player then stands on
+//! the map's `Player Spawn` point (see `entity.rs`), and `QWEASD` steps it
+//! one hex per press through the [`MoveEntity`] command. See
 //! `doc/vault/jms/Tech Design/Tiling.md`.
 //!
 //! Maps are authored in Tiled as "Hexagonal (Staggered)" maps whose odd
@@ -16,8 +16,11 @@
 //!   its middle tile is the world origin (see [`tile_grid_pos`]).
 //!
 //! Tile layers spawn one tile entity each, and object layers spawn one entity
-//! per point object sitting on a hex center, named as in Tiled. Image and
-//! group layers, and objects of other shapes, are ignored.
+//! per point object sitting on a hex center, named as in Tiled. A point whose
+//! Tiled class names one of the registered components spawns with that
+//! component too — and, through Bevy's required components, with everything
+//! the component needs. Image and group layers, and objects of other shapes,
+//! are ignored.
 
 use bevy::{asset::AssetEvent, prelude::*};
 
@@ -64,6 +67,9 @@ struct MapTile {
 struct MapPoint {
     name: String,
     game_pos: GamePos,
+    /// The point's Tiled class, when it has one: the type path of one of our
+    /// components, which the point spawns with.
+    class: Option<String>,
 }
 
 /// Marks everything spawned from the map asset, so a reload can replace it
@@ -201,6 +207,9 @@ fn map_points(map: &tiled::Map) -> impl Iterator<Item = MapPoint> + '_ {
                     Some(MapPoint {
                         name: object.name.clone(),
                         game_pos,
+                        // A Tiled object's class is its `type` attribute;
+                        // `user_type` is empty when the object has none.
+                        class: (!object.user_type.is_empty()).then(|| object.user_type.clone()),
                     })
                 })
             })
@@ -285,7 +294,62 @@ fn spawn_map(
     }
 
     for point in map_points(map) {
-        commands.spawn((Name::new(point.name), point.game_pos, MapSpawned));
+        let entity = commands
+            .spawn((Name::new(point.name), point.game_pos, MapSpawned))
+            .id();
+        // A point whose class names one of our registered components spawns
+        // with that component — and, through Bevy's required components,
+        // with everything the component needs.
+        if let Some(class) = point.class {
+            commands.queue(InsertClassComponent { entity, class });
+        }
+    }
+}
+
+/// Inserts the component named by a Tiled object's class on the object's
+/// entity, via reflection: the class is a registered component's type path,
+/// and its [`ReflectDefault`] value is inserted like any component, which
+/// also inserts the components it requires. Classes that name nothing
+/// registered leave the object a plain point.
+struct InsertClassComponent {
+    entity: Entity,
+    class: String,
+}
+
+impl Command for InsertClassComponent {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        // A clone: the registry handle outlives the world borrow below.
+        let registry = world.resource::<AppTypeRegistry>().clone();
+        let registry = registry.read();
+        let Some(registration) = registry.get_with_type_path(&self.class) else {
+            warn!(
+                "Skipping Tiled object class {:?}: not a registered component; the object stays a plain point",
+                self.class
+            );
+            return;
+        };
+        let Some(component) = registration.data::<ReflectComponent>() else {
+            warn!(
+                "Skipping Tiled object class {:?}: the registered type is not a component",
+                self.class
+            );
+            return;
+        };
+        let Some(default) = registration.data::<ReflectDefault>() else {
+            warn!(
+                "Skipping Tiled object class {:?}: the component has no Default to spawn with",
+                self.class
+            );
+            return;
+        };
+
+        let Ok(mut entity) = world.get_entity_mut(self.entity) else {
+            return; // The point went away before the command ran.
+        };
+        let default = default.default();
+        component.insert(&mut entity, default.as_partial_reflect(), &registry);
     }
 }
 
@@ -442,6 +506,9 @@ mod tests {
         // Normally registered by the sprite plugin, which needs a renderer.
         app.init_asset::<TextureAtlasLayout>();
         plugin(&mut app);
+        // Normally registered by the app plugin: the reflected components
+        // that Tiled object classes can name.
+        crate::components::register_reflected(&mut app);
 
         // Frames are near-instant headless, so wait on the clock while the
         // asset server's threads do the actual loading.
@@ -506,6 +573,31 @@ mod tests {
                         point.game_pos
                     );
                 }
+            },
+        );
+    }
+
+    /// The map's "Player Spawn" point — whose Tiled class names
+    /// [`PlayerSpawn`] — spawns as an entity carrying that component (and
+    /// the `GamePos` it requires).
+    #[test]
+    fn spawns_object_classes_as_components() {
+        run_until(
+            |world| {
+                expected_points(world).is_some_and(|points| {
+                    let placed = placed_points(world);
+                    points.iter().all(|point| placed.contains(&point.game_pos))
+                })
+            },
+            |world| {
+                let spawns = world
+                    .query_filtered::<&GamePos, With<PlayerSpawn>>()
+                    .iter(world)
+                    .copied()
+                    .collect::<Vec<_>>();
+                // "Player Spawn" sits at Tiled (400, 130) on the unraised
+                // object layer: column 16, row 6.
+                assert_eq!(spawns, vec![GamePos::new(6, 16, 0)]);
             },
         );
     }

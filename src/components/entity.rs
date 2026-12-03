@@ -24,8 +24,10 @@ dev_reflect_component! {
     pub struct Player;
 }
 
-// Entity serves to tag a player spawn location
-dev_reflect_component! {
+// Marks a player spawn location, spawned by the Tiled→game flow: a Tiled
+// object whose class is this component's type path. Reflected and registered
+// in every build so the flow also works in release.
+reflect_component! {
     #[derive(Component, Default)]
     #[require(GamePos)]
     pub struct PlayerSpawn;

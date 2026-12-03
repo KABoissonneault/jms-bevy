@@ -26,6 +26,11 @@ pub use plugins::tiled_types_export::export_tiled_types;
 
 impl Plugin for AppPlugin {
     fn build(&self, app: &mut App) {
+        // Reflected types: the unconditionally reflected ones the Tiled→game
+        // flow names by class, plus the dev-reflected components the world
+        // inspector shows (see `components::register_reflected`).
+        components::register_reflected(app);
+
         app.add_plugins((
             plugins::defaults::plugin,
             // After the default plugins: third-party crates register assets,

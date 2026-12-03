@@ -79,10 +79,9 @@ const TYPE_FILTERS: &[&str] = &[r"^jms::"];
 /// "Use as" contexts of Tiled's custom types, each with the type-path regexes
 /// selecting the candidates ([`TYPE_FILTERS`]) exported for that context. A
 /// type is exported with every context matching it, and matching none means
-/// it is not exported at all. All filters are empty here, so nothing is
-/// exported until at least one is configured.
+/// it is not exported at all.
 const USE_AS_FILTERS: &[(UseAs, &[&str])] = &[
-    (UseAs::Property, &[r"::GridPos", r"::GamePos"]),
+    (UseAs::Property, &[]),
     (UseAs::Map, &[]),
     (UseAs::Layer, &[]),
     (UseAs::Object, &[r"::PlayerSpawn"]),

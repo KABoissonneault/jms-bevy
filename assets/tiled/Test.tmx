@@ -50,7 +50,7 @@
 </data>
  </layer>
  <objectgroup id="6" name="Object Layer 0">
-  <object id="1" name="Player Spawn" x="400" y="130">
+  <object id="1" name="Player Spawn" type="jms::components::entity::PlayerSpawn" x="400" y="130">
    <point/>
   </object>
   <object id="3" name="Test" x="352" y="190">

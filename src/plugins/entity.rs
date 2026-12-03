@@ -26,27 +26,23 @@ fn get_character_translation(pos: GamePos) -> Vec3 {
     Vec3::new(delta.x, delta.y, depth)
 }
 
+/// Spawns the player on the map's first [`PlayerSpawn`] point — the entity
+/// spawned from the Tiled object whose class names [`PlayerSpawn`]. The
+/// marker stays on the map, so the spawn point can be found again (a
+/// respawn, say).
 fn spawn_player(
     mut commands: Commands,
-    storage: Res<HexStorage>,
     assets: Res<AssetServer>,
-    spawn: Query<&GridPos>,
+    spawns: Query<&GamePos, With<PlayerSpawn>>,
     mut spawned: Local<bool>,
 ) {
     if *spawned {
         return;
     }
 
-    let spot = spawn
-        .iter()
-        .copied()
-        .find(|pos| can_be_occupied(&storage, *pos));
-
-    let Some(spot) = spot else {
-        return; // No tiles on the map yet — try again next frame.
+    let Some(&game_pos) = spawns.iter().next() else {
+        return; // No spawn point on the map yet — try again next frame.
     };
-
-    let game_pos = GamePos::from(spot);
 
     *spawned = true;
 
