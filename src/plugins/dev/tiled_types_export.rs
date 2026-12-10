@@ -81,7 +81,7 @@ const TYPE_FILTERS: &[&str] = &[r"^jms::"];
 /// type is exported with every context matching it, and matching none means
 /// it is not exported at all.
 const USE_AS_FILTERS: &[(UseAs, &[&str])] = &[
-    (UseAs::Property, &[]),
+    (UseAs::Property, &[r"::EdgeState"]),
     (UseAs::Map, &[]),
     (UseAs::Layer, &[]),
     (UseAs::Object, &[r"::PlayerSpawn"]),

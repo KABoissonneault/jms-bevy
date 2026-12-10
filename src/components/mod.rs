@@ -20,6 +20,18 @@ macro_rules! reflect_component {
     };
 }
 
+/// Defines a type that is reflected only in dev builds.
+/// The type must derive `Default`. It only needs to be added to the
+/// `register_dev_reflected!` list in `register_reflected` if something must
+/// resolve it by name through the registry; field types are registered
+/// recursively by the types that use them.
+macro_rules! dev_reflect_default {
+    ($item:item) => {
+        #[cfg_attr(feature = "dev", derive(Reflect), reflect(Default))]
+        $item
+    };
+}
+
 /// Defines a component that is reflected only in dev builds, so the world
 /// inspector can show and edit its fields without weighing down release and
 /// web builds. The type must derive `Default`, and must be added to the
@@ -64,5 +76,8 @@ pub(super) fn register_reflected(app: &mut App) {
         GridPos,
         Player,
         Tile,
+        TileState,
+        EdgeState,
+        TileEdges,
     }
 }
