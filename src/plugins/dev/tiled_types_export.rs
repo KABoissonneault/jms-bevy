@@ -1,10 +1,10 @@
 //! Export of reflected game types as Tiled custom property types, for
 //! importing through Tiled's Custom Types Editor
 //! (https://doc.mapeditor.org/en/stable/manual/custom-properties/). This
-//! data-drives the Tiled maps: a `dev_reflect_component!` such as
+//! data-drives the Tiled maps: a `reflect_component!` such as
 //!
 //! ```text
-//! dev_reflect_component! {
+//! reflect_component! {
 //!     #[derive(Component, Default)]
 //!     pub struct Door {
 //!         pub open: bool,

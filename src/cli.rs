@@ -16,7 +16,7 @@ pub enum Command {
     /// Run the game.
     Run,
     /// Export Tiled custom property types to this path, then exit. Dev
-    /// builds only; see `plugins::tiled_types_export`.
+    /// builds only; see `plugins::dev::tiled_types_export`.
     #[cfg(feature = "dev")]
     ExportTiledTypes(PathBuf),
 }

@@ -17,7 +17,7 @@ bevy = { version = "0.20", default-features = false, features = [
   "x11",
 ] }
 
-# In-game diagnostics window for dev builds. See `src/plugins/debug.rs`.
+# In-game diagnostics window for dev builds. See `src/plugins/dev/debug.rs`.
 bevy_egui = { version = "0.43", optional = true, default-features = false, features = [
   "render",
   "default_fonts",
@@ -35,7 +35,7 @@ tracing = { version = "0.1", features = ["max_level_debug", "release_max_level_w
 bevy_remote = { version = "0.20", optional = true }
 
 # Export of Tiled custom property types (`--export-tiled-properties`), dev-only.
-# See `src/plugins/tiled_types_export.rs`.
+# See `src/plugins/dev/tiled_types_export.rs`.
 regex = { version = "1", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }

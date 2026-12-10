@@ -13,7 +13,8 @@ flow keys on, in both directions.
 
 Authoritative sources: `src/third_party/tiled.rs` (map loading),
 `src/plugins/tiling.rs` (import: tiles, points, object classes),
-`src/plugins/entity.rs` (player spawn), `src/plugins/tiled_types_export.rs`
+`src/plugins/entity.rs` (player spawn),
+`src/plugins/dev/tiled_types_export.rs`
 (type export), `src/cli.rs` (`--export-tiled-properties`), and the
 `jms-type` skill (which types reflect and register in which builds). Design
 authority: `doc/vault/jms/Tech Design/Tiling.md`.
@@ -74,7 +75,7 @@ register it in `register_reflected`'s unconditional section, then set the
 object's class in Tiled to the component's type path. Only point objects are
 supported today; other shapes are ignored with a warning.
 
-## Export (`plugins/tiled_types_export.rs`, dev-only)
+## Export (`plugins/dev/tiled_types_export.rs`, dev-only)
 
 `cargo run -- --export-tiled-properties [path]` (see `src/cli.rs`) writes the
 registered types as Tiled custom property types (custom classes/enum types)

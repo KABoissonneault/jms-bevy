@@ -16,7 +16,7 @@ types into two groups:
    spawns that component on an entity (`plugins/tiling.rs`). Release and web
    builds load maps too, so these types reflect and register everywhere.
 2. **Dev-only reflection** — for everything else, currently just so the world
-   inspector (`plugins/debug.rs`, F1) can show and edit fields. Release and
+   inspector (`plugins/dev/debug.rs`, F1) can show and edit fields. Release and
    web builds get neither the derive nor the registration, keeping them lean.
 
 Rule of thumb: **does any non-dev code path resolve this type by name through
