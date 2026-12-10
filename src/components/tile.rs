@@ -6,16 +6,8 @@ use bevy::prelude::*;
 /// Tile on the hex grid
 dev_reflect_component! {
     #[derive(Component, Default)]
-    #[require(GridPos, TileIndex, TileState)]
+    #[require(GridPos, TileState)]
     pub struct Tile;
-}
-
-dev_reflect_component! {
-    #[derive(Component, Default, Debug, Clone, Copy)]
-    pub struct TileIndex {
-        /// Index of the floor graphic in the floor tileset.
-        pub floor: u32,
-    }
 }
 
 /// Occupancy state of a whole tile (`Tiling.md` §Collision). Fresh tiles

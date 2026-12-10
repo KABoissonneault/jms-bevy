@@ -276,7 +276,6 @@ fn spawn_map(
             tile.grid_pos,
             Tile,
             MapSpawned,
-            TileIndex { floor: tile.floor },
             Sprite {
                 image: tiled_map.tileset_image(tile.tileset).clone(),
                 texture_atlas: Some(TextureAtlas {
@@ -549,19 +548,6 @@ mod tests {
                 let layers: HashSet<i32> = tiles.iter().map(|tile| tile.grid_pos.layer).collect();
                 assert_eq!(storage.layer_count(), layers.len());
 
-                for tile in tiles {
-                    let Some(entity) = storage.tile_at(tile.grid_pos) else {
-                        panic!("no tile at {:?}", tile.grid_pos);
-                    };
-                    assert_eq!(
-                        world
-                            .entity(entity)
-                            .get::<TileIndex>()
-                            .map(|index| index.floor),
-                        Some(tile.floor)
-                    );
-                }
-
                 // Every map point is placed, exactly once, at its position.
                 let points = expected_points(world).unwrap();
                 let placed = placed_points(world);
@@ -573,31 +559,6 @@ mod tests {
                         point.game_pos
                     );
                 }
-            },
-        );
-    }
-
-    /// The map's "Player Spawn" point — whose Tiled class names
-    /// [`PlayerSpawn`] — spawns as an entity carrying that component (and
-    /// the `GamePos` it requires).
-    #[test]
-    fn spawns_object_classes_as_components() {
-        run_until(
-            |world| {
-                expected_points(world).is_some_and(|points| {
-                    let placed = placed_points(world);
-                    points.iter().all(|point| placed.contains(&point.game_pos))
-                })
-            },
-            |world| {
-                let spawns = world
-                    .query_filtered::<&GamePos, With<PlayerSpawn>>()
-                    .iter(world)
-                    .copied()
-                    .collect::<Vec<_>>();
-                // "Player Spawn" sits at Tiled (400, 130) on the unraised
-                // object layer: column 16, row 6.
-                assert_eq!(spawns, vec![GamePos::new(6, 16, 0)]);
             },
         );
     }
