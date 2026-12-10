@@ -25,56 +25,31 @@
         {
             "color": "#ff000000",
             "drawFill": true,
-            "id": 12,
+            "id": 13,
             "members": [
                 {
-                    "name": "x",
-                    "type": "int",
-                    "value": 0
-                },
-                {
-                    "name": "y",
-                    "type": "int",
-                    "value": 0
-                },
-                {
-                    "name": "z",
-                    "type": "int",
-                    "value": 0
+                    "name": ":variant",
+                    "propertyType": "jms::components::tile::EdgeState:::Variant",
+                    "type": "string",
+                    "value": "Free"
                 }
             ],
-            "name": "jms::components::game_pos::GamePos",
+            "name": "jms::components::tile::EdgeState",
             "type": "class",
             "useAs": [
                 "property"
             ]
         },
         {
-            "color": "#ff000000",
-            "drawFill": true,
-            "id": 13,
-            "members": [
-                {
-                    "name": "col",
-                    "type": "int",
-                    "value": 0
-                },
-                {
-                    "name": "drow",
-                    "type": "int",
-                    "value": 0
-                },
-                {
-                    "name": "layer",
-                    "type": "int",
-                    "value": 0
-                }
+            "id": 12,
+            "name": "jms::components::tile::EdgeState:::Variant",
+            "storageType": "string",
+            "type": "enum",
+            "values": [
+                "Blocked",
+                "Free"
             ],
-            "name": "jms::components::grid_pos::GridPos",
-            "type": "class",
-            "useAs": [
-                "property"
-            ]
+            "valuesAsFlags": false
         }
     ]
 }
