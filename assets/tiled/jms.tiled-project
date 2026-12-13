@@ -2,7 +2,6 @@
     "automappingRulesFile": "",
     "commands": [
     ],
-    "compatibilityVersion": 1100,
     "extensionsPath": "extensions",
     "folders": [
         "."
@@ -76,10 +75,27 @@
             "type": "enum",
             "values": [
                 "Solid",
-                "Blocked",
+                "Obstructed",
                 "Free"
             ],
             "valuesAsFlags": false
+        },
+        {
+            "color": "#ff000000",
+            "drawFill": true,
+            "id": 19,
+            "members": [
+                {
+                    "name": "z",
+                    "type": "float",
+                    "value": 0
+                }
+            ],
+            "name": "jms::plugins::tiling::LayerType",
+            "type": "class",
+            "useAs": [
+                "layer"
+            ]
         },
         {
             "color": "#ff000000",

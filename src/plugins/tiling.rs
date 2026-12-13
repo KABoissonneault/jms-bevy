@@ -33,6 +33,13 @@ const TEST_MAP_PATH: &str = "tiled/Test.tmx";
 /// How far a Tiled point may sit from a hex center and still snap to it.
 const POINT_SNAP_PX: f32 = 1.0;
 
+/// Type data used in Tiled layer data
+#[derive(Default, Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "tiled_export", derive(Reflect), reflect(Default))]
+struct LayerType {
+    pub z: i32,
+}
+
 /// Type data used in Tiled tileset data
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "tiled_export", derive(Reflect), reflect(Default))]

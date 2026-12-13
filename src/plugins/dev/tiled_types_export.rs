@@ -83,7 +83,7 @@ const TYPE_FILTERS: &[&str] = &[r"^jms::"];
 const USE_AS_FILTERS: &[(UseAs, &[&str])] = &[
     (UseAs::Property, &[r"::EdgeState"]),
     (UseAs::Map, &[]),
-    (UseAs::Layer, &[]),
+    (UseAs::Layer, &[r"::LayerType"]),
     (UseAs::Object, &[r"::PlayerSpawn"]),
     (UseAs::Tile, &[r"::TileType"]),
     (UseAs::Tileset, &[]),

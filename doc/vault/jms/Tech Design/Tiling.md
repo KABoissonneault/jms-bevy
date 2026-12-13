@@ -34,19 +34,63 @@ The game position of [[Entities]] are either aligned to the center of a hexagon,
 
 The distance between vertical layers is S, or `D/sqrt3`.
 
+## Entities
+
+### Tile Layer
+
+Entity grouping all the tiles on a given z-layer
+
+Components: 
+- Transform: Layer-wide transform offset
+
+Children: Tile, Map Object
+### Tile
+
+Parent: Tile Layer
+Children: Child Sprite
+
+Components:
+- Tile: Tag marking a Tile entity
+- GridPos: Assigned position at load time. Identifies the grid coordinates and the z-layer.
+- Transform: Updated relative to GridPos at load time
+
+### Tile Sprite
+
+Parent: Tile
+
+Components:
+- Sprite: Graphic matching the tile index it was loaded from
+- Transform: Relative z offset for sprite ordering
+
+### Map Object
+
+Miscellaneous entities created by the loaded map. They are placed under the appropriate Tile Layer. These are not identified in any particular way, other than their lack of a Tile component.
+
+Parent: Tile Layer
+
+Components:
+- GamePos: Assigned position. Identifies the game coordinates and the z-layer
+
 ## Components
 
 ### GamePos
+
 Fields: x, y, z
+
 Game position, in "quarter-hex" coordinates relative to origin. 
 
 ### GridPos
+
 Fields: column, doublerow, layer
 
 Tile position in the grid, relative to origin. Stores "doubled coordinates", where going down a row increases doublerow by two, and staggered columns decrease doublerow by one.
 ### Tile
+
 Required components: GridPos
+
 Tag component found on every tile. 
+
+### TileState
 
 ## Rendering
 
@@ -66,13 +110,13 @@ Elements on different z-layers will always be strictly above or below other laye
 
 ## Collision
 
-When a grid position is filed with a solid tile, its position is considered "blocked". A non-solid "free" tile may also be surrounded by solid edges, making them also "blocked" in their own way.
+When a grid position is filled with a solid tile, its position is considered "blocked". A non-solid "free" tile may also be surrounded by solid edges, making them also "blocked" in their own way.
 
-A blocked tile prevents other entities such as characters will not be able to occupy the same space­. Blocked edges prevent traversal between two free tiles.
+A blocked tile prevents other entities such as characters from occupying the same space. Blocked edges prevent traversal between two free tiles.
 
 In short, a tile may have one of the following states:
-- Solid: tile cannot be occupied or overlapped. Can be stood on
-- Blocked: tile cannot be occupied or overlapped. Cannot be stood on 
+- Solid: tile is blocked (cannot be occupied or overlapped). Can be stood on
+- Obstructed: tile is blocked (cannot be occupied or overlapped). Cannot be stood on 
 - Free: tile can be occupied or overlapped
 
 Edges can be one of the following states:
@@ -95,5 +139,7 @@ To move from one tile to another, a few conditions must be met:
 - the z distance between the tiles cannot be greater than 1
 - the edge between both tiles must be free. If the tiles are not on the same z, the edge on the highest layer must be free.
 - the character must be able to occupy the destination
+
+Characters always live in a projection where there are 32 horizontal pixels between columns, 20 vertical pixels between rows, and 11 vertical pixels between z layers. This corresponds to 8 pixels per dx and 5 pixels per dy in GamePos.
 ## References
 https://www.redblobgames.com/grids/hexagons/
