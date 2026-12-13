@@ -9,13 +9,13 @@ use bevy::prelude::*;
 #[cfg_attr(feature = "inspector", derive(Reflect), reflect(Component, Default))]
 pub struct Tile;
 
-/// Obstruction state of a whole tile (`Tiling.md` §Collision). Fresh tiles
-/// default to [`TileState::Free`]; only exceptional tiles are given
-/// another state explicitly.
+/// Obstruction state of a whole tile (`Tiling.md` §Collision)
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "inspector", derive(Reflect), reflect(Component, Default))]
 pub enum TileState {
-    /// The tile cannot be occupied or overlapped (ex: solid rock).
+    /// The tile cannot be occupied or overlapped. Can be stood on.
+    Solid,
+    /// The tile cannot be occupied or overlapped. Cannot be stood on.
     Blocked,
     /// The tile can be occupied or overlapped.
     #[default]

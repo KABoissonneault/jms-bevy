@@ -49,7 +49,7 @@ struct TileType {
 impl Default for TileType {
     fn default() -> TileType {
         TileType {
-            state: TileState::Blocked,
+            state: TileState::Solid,
             north_west: EdgeState::default(),
             north: EdgeState::default(),
             north_east: EdgeState::default(),

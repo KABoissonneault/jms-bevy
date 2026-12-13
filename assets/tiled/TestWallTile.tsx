@@ -42,9 +42,33 @@
    </property>
   </properties>
  </tile>
- <tile id="2" type="jms::plugins::tiling::TileType"/>
- <tile id="3" type="jms::plugins::tiling::TileType"/>
- <tile id="4" type="jms::plugins::tiling::TileType"/>
+ <tile id="2" type="jms::plugins::tiling::TileType">
+  <properties>
+   <property name="state" type="class" propertytype="jms::components::tile::TileState">
+    <properties>
+     <property name=":variant" propertytype="jms::components::tile::TileState:::Variant" value="Blocked"/>
+    </properties>
+   </property>
+  </properties>
+ </tile>
+ <tile id="3" type="jms::plugins::tiling::TileType">
+  <properties>
+   <property name="state" type="class" propertytype="jms::components::tile::TileState">
+    <properties>
+     <property name=":variant" propertytype="jms::components::tile::TileState:::Variant" value="Blocked"/>
+    </properties>
+   </property>
+  </properties>
+ </tile>
+ <tile id="4" type="jms::plugins::tiling::TileType">
+  <properties>
+   <property name="state" type="class" propertytype="jms::components::tile::TileState">
+    <properties>
+     <property name=":variant" propertytype="jms::components::tile::TileState:::Variant" value="Blocked"/>
+    </properties>
+   </property>
+  </properties>
+ </tile>
  <tile id="5" type="jms::plugins::tiling::TileType"/>
  <tile id="6" type="jms::plugins::tiling::TileType"/>
  <tile id="16" type="jms::plugins::tiling::TileType">

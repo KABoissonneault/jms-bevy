@@ -71,17 +71,29 @@ When a grid position is filed with a solid tile, its position is considered "blo
 A blocked tile prevents other entities such as characters will not be able to occupy the same space­. Blocked edges prevent traversal between two free tiles.
 
 In short, a tile may have one of the following states:
-- Blocked: tile cannot be occupied or overlapped
+- Solid: tile cannot be occupied or overlapped. Can be stood on
+- Blocked: tile cannot be occupied or overlapped. Cannot be stood on 
 - Free: tile can be occupied or overlapped
-
-A tile occupied by a character counts as blocked for others.
 
 Edges can be one of the following states:
 - Blocked: cannot be traversed
 - Free: can be traversed
 
-To move from one tile to another, the destination tile and the edge between source and destination must be free. 
+A solid tile counts as having all its six edges blocked.
 
-A blocked tile counts as having all its six edges as blocked.
+### Character
+
+A character will generally occupy the space of one or multiple tiles. By default to occupy a space, the character needs:
+- tile must be free
+- tile on the z-layer above must be free
+- tile below must be solid
+Most systems should try to check whether the destination can be occupied before placing a character there.
+
+A tile occupied by a character counts as blocked for others.
+
+To move from one tile to another, a few conditions must be met:
+- the z distance between the tiles cannot be greater than 1
+- the edge between both tiles must be free. If the tiles are not on the same z, the edge on the highest layer must be free.
+- the character must be able to occupy the destination
 ## References
 https://www.redblobgames.com/grids/hexagons/

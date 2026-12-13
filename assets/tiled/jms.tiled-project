@@ -75,6 +75,7 @@
             "storageType": "string",
             "type": "enum",
             "values": [
+                "Solid",
                 "Blocked",
                 "Free"
             ],
@@ -138,7 +139,7 @@
                     "propertyType": "jms::components::tile::TileState",
                     "type": "class",
                     "value": {
-                        ":variant": "Blocked"
+                        ":variant": "Solid"
                     }
                 }
             ],
