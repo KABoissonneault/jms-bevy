@@ -85,7 +85,7 @@ const USE_AS_FILTERS: &[(UseAs, &[&str])] = &[
     (UseAs::Map, &[]),
     (UseAs::Layer, &[]),
     (UseAs::Object, &[r"::PlayerSpawn"]),
-    (UseAs::Tile, &[]),
+    (UseAs::Tile, &[r"::TileType"]),
     (UseAs::Tileset, &[]),
     (UseAs::WangColor, &[]),
     (UseAs::WangSet, &[]),
@@ -816,7 +816,8 @@ fn item_default_json(ty: &Type, registry: &TypeRegistry) -> Value {
 
 /// JSON value of a reflected value, used for the default a member starts
 /// with. Class, list, map, and set members default to their exported empty
-/// shape.
+/// shape, and an enum to its class shape: the `:variant` member plus the
+/// active variant's payload.
 fn value_to_json(value: &dyn PartialReflect) -> Value {
     let Some(type_info) = value.get_represented_type_info() else {
         return Value::default();
@@ -866,8 +867,22 @@ fn value_to_json(value: &dyn PartialReflect) -> Value {
         ),
         // Asset handles have no meaningful default file.
         (path, _) if path.starts_with("bevy_asset::handle::Handle") => json!(""),
-        // An enum's variant is held by the ':variant' member instead.
-        (_, ReflectRef::Enum(_)) => Value::default(),
+        // An enum exports as a class: the active variant lands in the
+        // ':variant' member, and a fieldful variant's payload in the member
+        // named after the variant.
+        (_, ReflectRef::Enum(value)) => {
+            let mut object = json!({ ":variant": value.variant_name() });
+            if value.field_len() > 0 {
+                object[value.variant_name()] = (0..value.field_len())
+                    .map(|index| {
+                        let name = value.name_at(index).map_or(index.to_string(), String::from);
+                        let field = value.field_at(index).map(value_to_json).unwrap_or_default();
+                        (name, field)
+                    })
+                    .collect::<Value>();
+            }
+            object
+        }
         (_, ReflectRef::Struct(value)) => type_info
             .as_struct()
             .unwrap()

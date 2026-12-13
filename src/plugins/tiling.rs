@@ -33,6 +33,33 @@ const TEST_MAP_PATH: &str = "tiled/Test.tmx";
 /// How far a Tiled point may sit from a hex center and still snap to it.
 const POINT_SNAP_PX: f32 = 1.0;
 
+/// Type data used in Tiled tileset data
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "tiled_export", derive(Reflect), reflect(Default))]
+struct TileType {
+    pub state: TileState,
+    pub north_west: EdgeState,
+    pub north: EdgeState,
+    pub north_east: EdgeState,
+    pub south_west: EdgeState,
+    pub south: EdgeState,
+    pub south_east: EdgeState,
+}
+
+impl Default for TileType {
+    fn default() -> TileType {
+        TileType {
+            state: TileState::Blocked,
+            north_west: EdgeState::default(),
+            north: EdgeState::default(),
+            north_east: EdgeState::default(),
+            south_west: EdgeState::default(),
+            south: EdgeState::default(),
+            south_east: EdgeState::default(),
+        }
+    }
+}
+
 /// One tileset of the loaded map, its image sliced into tile cells.
 struct TilesetAtlas {
     layout: Handle<TextureAtlasLayout>,
@@ -83,6 +110,9 @@ pub(crate) fn plugin(app: &mut App) {
         .add_observer(on_remove_tile)
         .add_systems(Startup, load_map)
         .add_systems(Update, spawn_map);
+
+    #[cfg(feature = "tiled_export")]
+    app.register_type::<TileType>();
 }
 
 fn load_map(mut commands: Commands, assets: Res<AssetServer>) {
