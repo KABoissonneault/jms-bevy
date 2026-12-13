@@ -25,7 +25,7 @@
         {
             "color": "#ff000000",
             "drawFill": true,
-            "id": 13,
+            "id": 15,
             "members": [
                 {
                     "name": ":variant",
@@ -41,7 +41,7 @@
             ]
         },
         {
-            "id": 12,
+            "id": 14,
             "name": "jms::components::tile::EdgeState:::Variant",
             "storageType": "string",
             "type": "enum",
@@ -50,6 +50,103 @@
                 "Free"
             ],
             "valuesAsFlags": false
+        },
+        {
+            "color": "#ff000000",
+            "drawFill": true,
+            "id": 17,
+            "members": [
+                {
+                    "name": ":variant",
+                    "propertyType": "jms::components::tile::TileState:::Variant",
+                    "type": "string",
+                    "value": "Free"
+                }
+            ],
+            "name": "jms::components::tile::TileState",
+            "type": "class",
+            "useAs": [
+                "property"
+            ]
+        },
+        {
+            "id": 16,
+            "name": "jms::components::tile::TileState:::Variant",
+            "storageType": "string",
+            "type": "enum",
+            "values": [
+                "Blocked",
+                "Free"
+            ],
+            "valuesAsFlags": false
+        },
+        {
+            "color": "#ff000000",
+            "drawFill": true,
+            "id": 18,
+            "members": [
+                {
+                    "name": "north",
+                    "propertyType": "jms::components::tile::EdgeState",
+                    "type": "class",
+                    "value": {
+                        ":variant": "Free"
+                    }
+                },
+                {
+                    "name": "north_east",
+                    "propertyType": "jms::components::tile::EdgeState",
+                    "type": "class",
+                    "value": {
+                        ":variant": "Free"
+                    }
+                },
+                {
+                    "name": "north_west",
+                    "propertyType": "jms::components::tile::EdgeState",
+                    "type": "class",
+                    "value": {
+                        ":variant": "Free"
+                    }
+                },
+                {
+                    "name": "south",
+                    "propertyType": "jms::components::tile::EdgeState",
+                    "type": "class",
+                    "value": {
+                        ":variant": "Free"
+                    }
+                },
+                {
+                    "name": "south_east",
+                    "propertyType": "jms::components::tile::EdgeState",
+                    "type": "class",
+                    "value": {
+                        ":variant": "Free"
+                    }
+                },
+                {
+                    "name": "south_west",
+                    "propertyType": "jms::components::tile::EdgeState",
+                    "type": "class",
+                    "value": {
+                        ":variant": "Free"
+                    }
+                },
+                {
+                    "name": "state",
+                    "propertyType": "jms::components::tile::TileState",
+                    "type": "class",
+                    "value": {
+                        ":variant": "Blocked"
+                    }
+                }
+            ],
+            "name": "jms::plugins::tiling::TileType",
+            "type": "class",
+            "useAs": [
+                "tile"
+            ]
         }
     ]
 }
