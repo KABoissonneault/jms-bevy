@@ -22,10 +22,12 @@
 //
 // An export containing no types aborts the sync instead of wiping the
 // project. Members are rebuilt through the scripting API with their types
-// intact: `setMember` keeps values wrapped through `tiled.propertyValue`
-// typed (verified in the Tiled console), so list members — including sets
-// and the `:::MapItem` items a map exports as — are recreated as typed
-// items, and nested class members recurse into their exported defaults.
+// intact: class and enum values are wrapped through `tiled.propertyValue`,
+// while built-ins are plain values or gadgets (tiled.color / tiled.filePath /
+// tiled.objectRef), because propertyValue resolves only custom types. List
+// members — including sets and the `:::MapItem` items a map exports as — are
+// recreated as typed items, and nested class members recurse into their
+// exported defaults.
 // Reconstruction bottoms out at a depth guard; deeper nesting keeps the
 // type's current default with a warning.
 //
@@ -54,12 +56,29 @@ const USE_AS_FLAGS = {
 // Tiled enum storage types (ScriptEnumPropertyType.StorageType).
 const ENUM_STORAGE = { string: 0, int: 1 };
 
-// Primitive property type names (see `field_type_by_path` in
-// tiled_types_export.rs); any other type name references another exported
-// type. Bare primitives are not registered with the game's type registry,
-// so their exported list-item defaults come through as JSON `null` and are
-// normalized here.
-const BASIC_TYPES = { bool: 1, color: 1, file: 1, float: 1, int: 1, object: 1, string: 1 };
+// Primitive property type names exactly as the export spells them (see
+// `field_type_by_path` in tiled_types_export.rs); any other type name
+// references another exported type. Bare primitives are not registered with
+// the game's type registry, so their exported list-item defaults come
+// through as JSON `null` and are normalized below.
+//
+// Built-in typed values cannot go through tiled.propertyValue: it resolves
+// only custom property types (Tiled's PropertyTypes::findPropertyValueType),
+// so any built-in name throws "Unknown type". A built-in member is instead a
+// plain value whose QVariant metatype carries its type — numbers become
+// Tiled "float" members — while color, file, and object values must come
+// from the tiled.color / tiled.filePath / tiled.objectRef gadgets to keep
+// that metatype instead of degrading to string.
+const BASIC_VALUES = {
+    bool: (raw) => raw,
+    color: (raw) => tiled.color(String(raw)),
+    file: (raw) => tiled.filePath(String(raw)),
+    float: (raw) => raw,
+    int: (raw) => raw,
+    object: (raw) => tiled.objectRef(raw),
+    string: (raw) => raw,
+};
+
 const BASIC_DEFAULTS = {
     bool: false,
     color: '#ff000000',
@@ -100,10 +119,18 @@ function projectRoot() {
 function runExport(root, exportPath) {
     const process = new Process();
     process.workingDirectory = root;
-    process.exec(CARGO_PROGRAM, ['run', '--quiet', '--', '--export-tiled-properties', exportPath]);
+    const exitCode = process.exec(CARGO_PROGRAM,
+                                  ['run', '--quiet', '--', '--export-tiled-properties', exportPath]);
     const output = process.readStdOut().trim();
     if (output)
         tiled.log(output);
+    // Without this check, a failed cargo run (compile error, rustup missing)
+    // would silently fall back to syncing the previous run's export file.
+    if (exitCode !== 0) {
+        const errors = process.readStdErr().trim();
+        throw new Error('Export failed with exit code ' + exitCode + '.'
+                        + (errors ? '\n' + errors : ''));
+    }
 }
 
 function readExport(exportPath) {
@@ -165,12 +192,11 @@ function colorMatches(existing, hex) {
 // primitive property type or a type path from the export; `raw` is the
 // exported default (which may be `null`).
 function typedValue(typeName, raw, depth) {
-    if (BASIC_TYPES[typeName]) {
-        if (typeName === 'color')
-            return tiled.propertyValue('color', tiled.color(String(raw)));
+    const basic = BASIC_VALUES[typeName];
+    if (basic) {
         if (raw === null || raw === undefined)
             raw = BASIC_DEFAULTS[typeName];
-        return tiled.propertyValue(typeName, raw);
+        return basic(raw);
     }
 
     const entry = exportedByName.get(typeName);
@@ -198,21 +224,29 @@ function typedValue(typeName, raw, depth) {
         const provided = isPlainObject(raw) && raw[spec.name] !== undefined
             ? raw[spec.name]
             : spec.value;
-        map[spec.name] = typedValue(spec.propertyType || spec.type, provided, depth + 1);
+        map[spec.name] = memberValue(spec, provided, depth + 1);
     }
     return tiled.propertyValue(typeName, map);
 }
 
-// The exported default of one member; list members store the item type on
-// their default item(s), not on the member itself.
-function desiredMemberValue(member) {
-    if (member.type === 'list') {
-        const items = Array.isArray(member.value) ? member.value : [];
+// The typed value of one member spec. List members store the item type on
+// their default item(s), not on the member itself, and their items restart
+// the depth guard. Shared with nested class defaults: without the list
+// branch here, a nested class's list member (a Vec field exports as a class
+// whose "list" member is list-typed) would reach typedValue as the unknown
+// primitive "list" and abort the sync.
+function memberValue(spec, provided, depth) {
+    if (spec.type === 'list') {
+        const items = Array.isArray(provided) ? provided : [];
         return items.map((item) =>
             typedValue((item && item.propertyType) || (item && item.type) || 'string',
                        item ? item.value : null, 0));
     }
-    return typedValue(member.propertyType || member.type, member.value, 0);
+    return typedValue(spec.propertyType || spec.type, provided, depth);
+}
+
+function desiredMemberValue(member) {
+    return memberValue(member, member.value, 0);
 }
 
 function setMemberOn(klass, member) {
