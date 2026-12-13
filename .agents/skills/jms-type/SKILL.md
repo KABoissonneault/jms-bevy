@@ -3,19 +3,12 @@ name: jms-type
 description: Reference for designing JMS components, resources, bundles, or other types. When to use unconditional vs dev-only reflection, and where registration goes. Use when adding or changing game-relevant types.
 ---
 
-# JMS Types: reflection and registration
+# Reflection and Registration
 
-Reflection is compiled per type, so it is opt-in per type: reflected types cost
-compile time everywhere they are enabled, and every reflected type must also be
-registered with the type registry before anything can resolve it. JMS splits
-types into two groups:
+Reflection is compiled per type, so it is opt-in per type: reflected types cost compile time everywhere they are enabled, and every reflected type must also be registered with the type registry before anything can resolve it. JMS splits reflection requirements into two groups:
 
-1. **Unconditional reflection** — for types that gameplay resolves through
-   reflection in every build. An example of this is the **Tiled import game flow**: a
-   Tiled object whose class (its `type` attribute) is a component's type path
-   spawns that component on an entity (`plugins/tiling.rs`). Release and web
-   builds load maps too, so these types reflect and register everywhere.
-2. **Dev-only reflection** — for types where the only flows that depend on it are dev-only. For example, the world inspector (`plugins/dev/debug.rs`, F1) can show and edit fields. Release and web builds get neither the derive nor the registration, keeping them lean.
+1. **Unconditional reflection** — for types that gameplay resolves through reflection in every build.
+2. **Conditional reflection** — for types where the only flows that depend on a feature. For example, the world inspector (`plugins/dev/debug.rs`, F1) can show and edit fields. Release and web builds get neither the derive nor the registration, keeping them lean.
 
 Rule of thumb: **does any non-dev code path resolve this type by name through
 the registry?** If yes → unconditional; if it is only there for the inspector
@@ -25,11 +18,11 @@ change.
 ## Attributes
 
 Unconditional: `#[derive(Reflect), reflect(...)]`
-Dev-only: `#[cfg_attr(feature = "dev", derive(Reflect), reflect(...))]`
+Conditional: `#[cfg_attr(feature = "<feature>", derive(Reflect), reflect(...))]` or `#[cfg_attr(any(feature = "<feature>", feature = "<...>"), derive(Reflect), reflect(...))]`
 
 The contents of `reflect` will depend on the flow.
 
-## Registration (`components::register_reflected`)
+## Registration
 
 Every reflected type must be registered in the Bevy app, or registry lookups by its type path fail.
 
@@ -37,33 +30,38 @@ Each section of code should have its own registration function, usually in its m
 
 Put each new type in the section matching its requirements. Registering a type also recursively registers its field types.
 
-## Flows
-
-### World Inspector
-
-Used to debug entities and their components.
-
-- Dev-only reflection of `Component` and `Default`
-- This can be ignored for tag components without any fields
-
-### Tiled Type Export
-
-Used to make JMS and Bevy types available to the Tiled Editor. These will fit under any of the filters in `tiled_types_export.rs`.
-
-- Dev-only reflection of `Default`
+## Unconditional flows
 
 ### Tiled Type Import
 
-Types used when importing Tiled data.
+Types used when importing Tiled data. A comment should be left on the structure when this is depended on.
 
-- Unconditional reflection of `Default`
+- Reflection of `Default`
 
 #### Object Class
 
 In Tiled Object layers, a JMS component may be used as a type for objects. These have additional restrictions.
 
-- Unconditional reflection of `Component`
+- Reflection of `Component`
 - A Tiled-flow type left in the dev section works in dev and silently degrades in release: the object class warns "not a registered component" and stays a plain point. Example symptom: player does not spawn in a release build.
+
+## Conditional Features
+
+### World Inspector
+
+Feature: `inspector`.
+
+Used to debug entities and their components.
+
+- Reflection of `Component` and `Default`
+
+### Tiled Type Export
+
+Feature: `tiled_export`
+
+Used to make JMS and Bevy types available to the Tiled Editor. These will fit under any of the filters in `tiled_types_export.rs`.
+
+- Reflection of `Default`
 
 ## Pitfalls
 
