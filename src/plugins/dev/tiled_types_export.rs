@@ -230,7 +230,7 @@ struct TypeExports {
 }
 
 impl TypeExports {
-    /// Exports every registered component, resource, or bundle matching
+    /// Exports every registered type matching
     /// `type_filter`, with the "use as" contexts selected by
     /// `use_as_filters`, and the types they reference exported along.
     fn from_registry(
@@ -249,14 +249,6 @@ impl TypeExports {
         registrations.sort_by(|a, b| a.type_info().type_path().cmp(b.type_info().type_path()));
 
         for top_level in registrations {
-            // Only property targets: the types Tiled properties deserialize
-            // onto.
-            if top_level.data::<ReflectComponent>().is_none()
-                && top_level.data::<ReflectResource>().is_none()
-                && top_level.data::<ReflectBundle>().is_none()
-            {
-                continue;
-            }
             let type_path = top_level.type_info().type_path();
             if !type_filter.is_match(type_path) || selection.contains(type_path) {
                 continue;

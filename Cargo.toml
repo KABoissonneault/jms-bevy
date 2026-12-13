@@ -51,6 +51,16 @@ clap = { version = "4", default-features = false, features = [
 ], optional = true }
 
 [features]
+tiled_export = [
+    "dep:regex",
+    "dep:serde",
+    "dep:serde_json",
+]
+inspector = [
+    "dep:bevy_egui",
+    "dep:bevy-inspector-egui",
+    "dep:bevy_remote",
+]
 default = [
   # Default to a native dev build.
   "dev_native",
@@ -64,21 +74,16 @@ dev_native = [
 ]
 dev = [
   # In-game diagnostics window (egui), toggled with F1.
-  "dep:bevy_egui",
-  "dep:bevy-inspector-egui",
-  "dep:bevy_remote",
   # Improve compile times for dev builds by linking Bevy as a dynamic library.
   "bevy/dynamic_linking",
   "bevy/bevy_dev_tools",
   "bevy/bevy_ui_debug",
   # Improve error messages coming from Bevy
   "bevy/track_location",
-  # Export Tiled custom property types.
-  "dep:regex",
-  "dep:serde",
-  "dep:serde_json",
   # Parse the command line.
   "dep:clap",
+  "inspector",
+  "tiled_export",
 ]
 
 [lints.clippy]

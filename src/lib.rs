@@ -6,7 +6,6 @@ mod components;
 mod movement;
 mod plugins;
 mod projection;
-mod reflection;
 mod resources;
 mod styles;
 mod third_party;
@@ -15,10 +14,7 @@ mod third_party;
 /// modules directly.
 mod prelude {
     pub use super::*;
-    pub use {
-        components::*, movement::*, plugins::*, projection::*, reflection::*, resources::*,
-        styles::*,
-    };
+    pub use {components::*, movement::*, plugins::*, projection::*, resources::*, styles::*};
 }
 
 pub struct AppPlugin;

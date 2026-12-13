@@ -1,6 +1,6 @@
 ---
 name: jms-type
-description: Reference for designing JMS components, resources, and bundles — the reflect_component vs dev_reflect_component macros, when unconditional vs dev-only reflection applies, and where registration goes. Use when adding or changing a component, resource, or bundle, deciding whether a type takes part in the Tiled→game flow, or touching the type registry.
+description: Reference for designing JMS components, resources, bundles, or other types. When to use unconditional vs dev-only reflection, and where registration goes. Use when adding or changing game-relevant types.
 ---
 
 # JMS Types: reflection and registration
@@ -11,76 +11,61 @@ registered with the type registry before anything can resolve it. JMS splits
 types into two groups:
 
 1. **Unconditional reflection** — for types that gameplay resolves through
-   reflection in every build. Today that is exactly the **Tiled→game flow**: a
+   reflection in every build. An example of this is the **Tiled import game flow**: a
    Tiled object whose class (its `type` attribute) is a component's type path
    spawns that component on an entity (`plugins/tiling.rs`). Release and web
    builds load maps too, so these types reflect and register everywhere.
-2. **Dev-only reflection** — for everything else, currently just so the world
-   inspector (`plugins/dev/debug.rs`, F1) can show and edit fields. Release and
-   web builds get neither the derive nor the registration, keeping them lean.
+2. **Dev-only reflection** — for types where the only flows that depend on it are dev-only. For example, the world inspector (`plugins/dev/debug.rs`, F1) can show and edit fields. Release and web builds get neither the derive nor the registration, keeping them lean.
 
 Rule of thumb: **does any non-dev code path resolve this type by name through
 the registry?** If yes → unconditional; if it is only there for the inspector
 → dev-only. When in doubt, start dev-only; promoting later is a one-line
-change (swap the macro, move the registration line).
+change.
 
-## The macros (`src/components/mod.rs`)
+## Attributes
 
-Both expand to `Reflect` + `#[reflect(Component, Default)]` (so the type must
-derive `Default`), and both use `bevy::prelude` paths, so the wrapping file
-only needs `use bevy::prelude::*;`.
+Unconditional: `#[derive(Reflect), reflect(...)]`
+Dev-only: `#[cfg_attr(feature = "dev", derive(Reflect), reflect(...))]`
 
-```rust
-// Unconditional: reflected in every build. Tiled→game flow types.
-reflect_component! {
-    #[derive(Component, Default)]
-    #[require(GamePos)]
-    pub struct PlayerSpawn;
-}
-
-// Dev-only: reflected for the world inspector.
-dev_reflect_component! {
-    #[derive(Component, Default, Debug, Clone, Copy, PartialEq, Eq)]
-    pub struct GamePos { ... }
-}
-```
-
-Resources and bundles follow the same principle, but no macros exist for them
-yet: gate dev-only ones with `#[cfg_attr(feature = "dev", derive(Reflect),
-reflect(Resource))]` (mirroring `dev_reflect_component!`), and make any
-Tiled→game participant unconditional. Add a macro next to the existing ones
-when a second type needs it.
+The contents of `reflect` will depend on the flow.
 
 ## Registration (`components::register_reflected`)
 
-Every reflected type must be registered, or registry lookups by its type path
-fail. `components::register_reflected` is the single place, called
-unconditionally by `AppPlugin::build` (`src/lib.rs`):
+Every reflected type must be registered in the Bevy app, or registry lookups by its type path fail.
 
-```rust
-pub(super) fn register_reflected(app: &mut App) {
-    // Unconditional: the Tiled→game flow names these by class.
-    app.register_type::<PlayerSpawn>();
+Each section of code should have its own registration function, usually in its mod.rs. Plugins can register their own types on initialization. This function will be split into two sections: unconditional, and dev-only. The dev-only section will be guarded by `#[cfg(feature = "dev")]`.
 
-    // Dev-only: the world inspector's types.
-    #[cfg(feature = "dev")]
-    app.register_type::<Character>() ...
-}
-```
+Put each new type in the section matching its requirements. Registering a type also recursively registers its field types.
 
-Put each new type in the section matching its macro. Field types do **not**
-need registration for gameplay (required components insert as plain typed
-defaults), but registering a type also recursively registers its field types,
-which the inspector and the Tiled export rely on.
+## Flows
+
+### World Inspector
+
+Used to debug entities and their components.
+
+- Dev-only reflection of `Component` and `Default`
+- This can be ignored for tag components without any fields
+
+### Tiled Type Export
+
+Used to make JMS and Bevy types available to the Tiled Editor. These will fit under any of the filters in `tiled_types_export.rs`.
+
+- Dev-only reflection of `Default`
+
+### Tiled Type Import
+
+Types used when importing Tiled data.
+
+- Unconditional reflection of `Default`
+
+#### Object Class
+
+In Tiled Object layers, a JMS component may be used as a type for objects. These have additional restrictions.
+
+- Unconditional reflection of `Component`
+- A Tiled-flow type left in the dev section works in dev and silently degrades in release: the object class warns "not a registered component" and stays a plain point. Example symptom: player does not spawn in a release build.
 
 ## Pitfalls
 
-- A Tiled-flow type left in the dev section works in dev and silently degrades
-  in release: the object class warns "not a registered component" and stays a
-  plain point. Symptom: player does not spawn in a release build.
-- A reflected type missing from `register_reflected` never resolves, even in
-  dev.
-- The macros require `Default`; `#[reflect(Component, Default)]` also registers
-  `ReflectDefault`, which the Tiled object spawner uses for the initial value.
-- The Tiled export selects from the same registry (see the `jms-tiled` skill):
-  dev-only types can only be exported from dev builds.
+- A reflected type missing from `register_reflected` never resolves, even in dev.
+- The Tiled export selects from the same registry (see the `jms-tiled` skill): dev-only types can only be exported from dev builds.
