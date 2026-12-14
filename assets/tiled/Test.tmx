@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<map version="1.11" tiledversion="1.12.2" orientation="hexagonal" renderorder="right-down" width="30" height="20" tilewidth="32" tileheight="20" infinite="0" hexsidelength="16" staggeraxis="x" staggerindex="odd" nextlayerid="18" nextobjectid="17">
+<map version="1.11" tiledversion="1.12.2" orientation="hexagonal" renderorder="right-down" width="30" height="20" tilewidth="32" tileheight="20" infinite="0" hexsidelength="16" staggeraxis="x" staggerindex="odd" nextlayerid="18" nextobjectid="18">
  <tileset firstgid="1" source="Test.tsx"/>
  <tileset firstgid="5" source="TestWallTile.tsx"/>
  <layer id="3" name="Tile Layer -1" class="jms::plugins::tiling::LayerType" width="30" height="20" offsetx="0" offsety="11">
@@ -28,7 +28,7 @@
   </data>
   </layer>
   <objectgroup id="7" name="Object Layer 1">
-   <object id="11" name="Player Spawn" type="jms::components::entity::PlayerSpawn" x="424" y="160">
+   <object id="11" name="Player Spawn" type="jms::components::entity::PlayerSpawn" x="328" y="100">
     <point/>
    </object>
   </objectgroup>
