@@ -46,7 +46,7 @@
   <properties>
    <property name="state" type="class" propertytype="jms::components::tile::TileState">
     <properties>
-     <property name=":variant" propertytype="jms::components::tile::TileState:::Variant" value="Blocked"/>
+     <property name=":variant" propertytype="jms::components::tile::TileState:::Variant" value="Obstructed"/>
     </properties>
    </property>
   </properties>
@@ -55,7 +55,7 @@
   <properties>
    <property name="state" type="class" propertytype="jms::components::tile::TileState">
     <properties>
-     <property name=":variant" propertytype="jms::components::tile::TileState:::Variant" value="Blocked"/>
+     <property name=":variant" propertytype="jms::components::tile::TileState:::Variant" value="Obstructed"/>
     </properties>
    </property>
   </properties>
@@ -64,7 +64,7 @@
   <properties>
    <property name="state" type="class" propertytype="jms::components::tile::TileState">
     <properties>
-     <property name=":variant" propertytype="jms::components::tile::TileState:::Variant" value="Blocked"/>
+     <property name=":variant" propertytype="jms::components::tile::TileState:::Variant" value="Obstructed"/>
     </properties>
    </property>
   </properties>

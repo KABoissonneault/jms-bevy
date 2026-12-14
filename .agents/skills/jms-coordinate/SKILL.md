@@ -6,15 +6,15 @@ description: Reference for JMS's two coordinate systems — GamePos game-grid co
 # JMS Coordinate Systems
 
 JMS has exactly **two** coordinate systems. There is deliberately no intermediate
-"map pixel" frame: earlier code defined a y-down pixel frame that `tiling.rs`
-then negated into world space. That frame was removed on purpose; do not
+"map pixel" frame: earlier code defined a y-down pixel frame that the tiling
+plugin then negated into world space. That frame was removed on purpose; do not
 reintroduce it or a `center.y - px.y` style flip.
 
 Authoritative sources: `src/projection.rs` (pixel constants + mapping),
-`src/plugins/tiling.rs` (transform + render ordering),
-`doc/vault/jms/Tech Design/Tiling.md` (design authority; wiki format). The
-Tiled-side conventions (map layout, import, export) live in the `jms-tiled`
-skill.
+`src/plugins/tiling/spawn.rs` (entity hierarchy, transforms + render
+ordering), `doc/vault/jms/Tech Design/Tiling.md` (design authority; wiki
+format). The Tiled-side conventions (map layout, import, export) live in the
+`jms-tiled` skill.
 
 ## 1. GamePos — game/grid coordinates
 
@@ -51,37 +51,53 @@ Screen conventions (deliberate choices, don't "fix" them):
   projection ("further on the y axis … display as 'higher' on the screen").
 - Consumers must NOT negate y when using `pixel_delta` output.
 
-`tiling.rs` composes the transform as:
+Map tiles are a three-level hierarchy (`Tiling.md` §Entities), and each
+`Transform` is local to its parent. Their translations add up to the one flat
+transform of a tile sprite:
 
 ```rust
-Transform::from_xyz(
-    px.x,
-    px.y + atlas.sprite_y_offset,
-    get_coord_depth(game_pos),
-)
+// Tile Layer: the whole rise of z
+pixel_delta(GamePos::new(0, 0, z)).x, .y, get_coord_depth(GamePos::new(0, 0, z))
+// Tile: its position, with no z term — the layer carries it
+pixel_delta(game_pos.at_layer(0)).x, .y, get_coord_depth(game_pos.at_layer(0))
+// Tile Sprite: its offset within the tile
+sprite_x_offset, sprite_y_offset, SPRITE_ORDER_STEP * index
+// = (DX_PX * x, DY_PX * y + HEX_Z_HEIGHT_OFFSET_PX * z + sprite_y_offset,
+//    get_coord_depth(game_pos) + SPRITE_ORDER_STEP * index)
 ```
 
 `sprite_y_offset` is applied in world space, where negative = down: the
-square tile cell hangs a foundation strip below the 20 px hexagon. It is
-`-(cell_height - HEX_HEIGHT_PX) / 2`, per tileset (-6 for the 32x32 cells of
-`Tiling.md`).
+square tile cell hangs a foundation strip below the 20 px hexagon, and the
+tileset's `tileoffset` moves it. It is
+`-((cell_height - HEX_HEIGHT_PX) / 2) - tileoffset_y` per tileset (-18 for the
+32x32 cells of `Test.tmx`, whose tileoffset is 12 px down); `sprite_x_offset`
+is `tileoffset_x`. Characters (`plugins/entity.rs`) are not map tiles: they
+keep one flat transform.
 
 ## 3. Tiled maps — bridged, not a third system
 
 Tiled map files are converted to `GridPos`/`GamePos` at import time (rows
-flipped, middle-tile origin, layer `offsety` as z); the conventions live in
-the `jms-tiled` skill. Once spawned, map entities use the same two systems
-above — no separate map-pixel frame exists.
+flipped, middle-tile origin, each layer's `LayerType` class supplying the z its
+`offsety` backs); the conventions live in the `jms-tiled` skill. Once spawned,
+map entities use the same two systems above — no separate map-pixel frame
+exists.
 
 ## Render ordering rules
 
-- Layers are separated in render-z by `LAYER_ORDER_STEP` (1.0), which must stay
-  larger than one layer's whole y-order span — enforced by the compile-time
-  `TILE_ORDER_Y_RANGE < LAYER_ORDER_STEP` assert, so layers never interleave.
+Depth is `get_coord_depth` = `HEX_Z_LAYER_DEPTH * z - HEX_Y_DEPTH * y`, split
+between the hierarchy levels above (`HEX_Z_LAYER_DEPTH` = 1.0 in
+`projection.rs`).
+
+- Layers never interleave: one z is a whole `HEX_Z_LAYER_DEPTH`, far more than
+  the `HEX_Y_DEPTH` (0.001) a layer's rows span.
 - Within a layer, tiles lower on the screen draw over tiles above them
-  (Tiling.md: a tile's top 10 px must cover the bottom 22 px of the tile above).
-  Grid +y is screen-up, so screen-lower means smaller y — hence the negated
-  depth term `- pos.y * TILE_ORDER_Y_SCALE`.
+  (Tiling.md: a tile's top must cover the bottom of the tile above). Grid +y is
+  screen-up, so screen-lower means smaller y — hence the negated depth term
+  `- HEX_Y_DEPTH * y`.
+- Sprites stacked on one tile (one per Tiled layer drawing on that hexagon) are
+  `SPRITE_ORDER_STEP` (0.001) apart, later layers on top. The step is asserted
+  smaller than one grid row (`4.0 * HEX_Y_DEPTH`), so stacking never lets a
+  sprite catch up with the row above it.
 
 ## Pitfalls
 
@@ -96,8 +112,11 @@ above — no separate map-pixel frame exists.
 - `GridPos::to_offset` must stay the exact inverse of `from_offset`: the
   `+ (col & 1)` before the division keeps negative odd drows from truncating
   onto the even drow above them (they would collide in `HexStorage`).
+- `SPRITE_ORDER_STEP`'s assert only bounds one step: four sprites can stack on
+  one tile before the topmost ties with a bottom sprite on the row below, and
+  nothing caps how many stack.
 
 If conventions ever change, update together: `pixel_delta` and its doc comment,
-the transform/depth term in `tiling.rs`, the `projection.rs` tests, and reflect
+the transform/depth term in `tiling/spawn.rs`, the `projection.rs` tests, and reflect
 the decision in `Tiling.md` (its Projection section currently leaves the y
 screen direction unspecified; the code interprets it as +y up).

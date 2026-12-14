@@ -5,4 +5,4 @@ pub(super) mod dev;
 pub(super) mod entity;
 pub(super) mod game;
 pub(super) mod input;
-pub(super) mod tiling;
+pub(crate) mod tiling;

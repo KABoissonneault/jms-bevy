@@ -1,6 +1,6 @@
 ---
 name: jms-tiled
-description: Reference for the Tiled integration — map import conventions (hexagonal staggered layout, layer offsets as z layers, point snapping, object classes spawning components) and the dev export of custom property types (regex filters, use-as contexts, the Tiled JSON format). Use when expanding or debugging Tiled import or export, adding new object classes, or authoring maps for the game.
+description: Reference for the Tiled integration — map import conventions (hexagonal staggered layout, layer z inherited through groups, tile merging, exact point positions, object classes spawning components) and the dev export of custom property types (regex filters, use-as contexts, the Tiled JSON format). Use when expanding or debugging Tiled import or export, adding new object classes, or authoring maps for the game.
 ---
 
 # JMS Tiled integration
@@ -12,21 +12,28 @@ strings are **full Rust type paths** (e.g.
 flow keys on, in both directions.
 
 Authoritative sources: `src/third_party/tiled.rs` (map loading),
-`src/plugins/tiling.rs` (import: tiles, points, object classes),
+`src/plugins/tiling/` (import: `parse.rs` reads the map, `classes.rs` holds the
+`LayerType`/`TileType` classes, `spawn.rs` builds the entities),
 `src/plugins/entity.rs` (player spawn),
 `src/plugins/dev/tiled_types_export.rs`
 (type export), `src/cli.rs` (`--export-tiled-properties`), and the
 `jms-type` skill (which types reflect and register in which builds). Design
-authority: `doc/vault/jms/Tech Design/Tiling.md`.
+authority: `doc/vault/jms/Tech Design/Tiling.md` and `Tiled Editor.md`.
 
 ## Map layout (loader constraints)
 
-Maps must be "Hexagonal (Staggered)", stagger axis x, odd stagger index, and
-finite; anything else fails to load (`third_party/tiled.rs`). External
-tilesets resolve through the asset server and each tileset needs a single
-image.
+Maps must be Tiled 1.11 "Hexagonal (Staggered)" maps, stagger axis x, odd
+stagger index, finite, with 32x20 tiles and a 16 px hex side; anything else
+fails to load (`third_party/tiled.rs`). External tilesets resolve through the
+asset server and each tileset needs a single image, rendered at tile size.
 
-## Import conventions (`plugins/tiling.rs`)
+**A rule the map breaks fails its load.** The loader also runs the tiling
+plugin's parse (`validate_map`): a map with a layer off its z, an unknown layer
+or tile class, a rotated tile, or an off-lattice point does not load at all —
+the asset server reports the error and whatever was already spawned stays.
+Only what is merely unread (an unknown property) is warned about and skipped.
+
+## Import conventions (`plugins/tiling/`)
 
 Tiled has no elevation and its y points down; the game bridges both:
 
@@ -37,21 +44,31 @@ Tiled has no elevation and its y points down; the game bridges both:
   width/height), the **left column / bottom row** is the origin. The column
   origin stays on an even column — an odd shift flips the stagger against
   Tiled and shears the map — so odd widths center one column left.
-- Tiled has no elevation: a layer's `offsety` stands in for the z layer, in
-  whole steps of `HEX_Z_HEIGHT_OFFSET_PX` (11 px; `-11` px = z `+1`, since
-  negative is up on screen). Layers with other offsets are skipped with a
-  warning, as are layers with an `offsetx`.
-- Tile layers spawn one `Tile` entity each; their tilesets are sliced into
-  atlas layouts, and each tile keeps its `TileIndex`.
+- Tiled has no elevation: a layer's class `jms::plugins::tiling::LayerType`
+  declares the z it **adds** to its parent groups' (`z` property, default 0),
+  and its `offsety` must back it — `-11` px per z, since negative is up on
+  screen. `Map::layers()` only returns top-level layers: the walk recurses into
+  groups itself. A layer of any other class, or whose offsets disagree with its
+  z (including any `offsetx`), fails the load. Image layers are ignored.
+- Tiles land on the entity hierarchy of `Tiling.md` §Entities: a `Tile Layer`
+  entity per z, holding a `Tile` per hexagon and the layer's map objects. Tiled
+  tiles from several layers on one hexagon **stack on one game tile** as
+  several `Tile Sprite` children, later layers on top (`SPRITE_ORDER_STEP` of
+  render depth each); their `TileType`s merge — strictest state
+  (Solid > Obstructed > Free), an edge blocked on either side stays blocked.
+- Tile classes are `jms::plugins::tiling::TileType` (or none = all defaults):
+  `state` defaults to Solid, the six edges to Free. A `state`/edge property is
+  the exported enum's class with a `:variant` member; Tiled omits the member
+  when it is the enum's default (Free).
 - Point objects on object layers become entities with the object's `Name` and
-  a `GamePos`: `point_game_pos` snaps the raw pixel to a tile center within
-  1 px (`POINT_SNAP_PX`) using the same center lattice as tiles, and the
-  layer's `offsety` supplies the z. Off-lattice points are skipped with a
-  warning.
-- Image and group layers, and objects of other shapes, are ignored.
-- Everything spawned from the map carries `MapSpawned`, so a hot reload
-  replaces map entities without touching what the game spawned itself (the
-  player).
+  a `GamePos`: `point_game_pos` maps the raw pixel from the origin tile's
+  center, and x must be an exact multiple of 8 px and y of 5 px (centers
+  *and* vertices; no even-y rule). The owning layer's z supplies the z of the
+  `GamePos`; its `offsety` is only that rise. An off-lattice point, a non-point
+  shape, or a sized object fails the load.
+- Everything the map spawns directly (layers, tiles, objects) carries
+  `MapSpawned`, so a hot reload replaces map entities without touching what the
+  game spawned itself (the player). Sprites die with their tile.
 
 ### Object classes → components (the Tiled→game flow)
 
@@ -73,7 +90,7 @@ component on top of the plain marker bundle (`Name`, `GamePos`, `MapSpawned`):
 **Expanding the flow**: define the component with `reflect_component!`,
 register it in `register_reflected`'s unconditional section, then set the
 object's class in Tiled to the component's type path. Only point objects are
-supported today; other shapes are ignored with a warning.
+supported; any other shape fails the map's load.
 
 ## Export (`plugins/dev/tiled_types_export.rs`, dev-only)
 
@@ -126,8 +143,11 @@ dev-only types only export from dev builds).
   warns and stays a plain point.
 - A type renamed in Rust invalidates its class strings in every map —
   exported JSONs keep the old names until re-exported and re-imported.
-- Point snapping is exact-lattice: an object 2 px off a hex center silently
-  (well, with a warning) does not spawn.
+- Point positions are exact-lattice: an object 1 px off a multiple of 8/5 px
+  fails the whole map's load, naming the object.
+- A layer or tile class that is neither the plugin's own nor empty fails the
+  load (object classes are the exception: anything unregistered there just
+  warns).
 - Export ids are generated per run; re-exporting and re-importing into Tiled
   replaces types by name, not id.
 - Do not import/export `Handle<Image>`-like types by value in maps: they map

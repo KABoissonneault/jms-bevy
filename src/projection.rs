@@ -27,14 +27,14 @@ pub fn pixel_delta(coord: GamePos) -> Vec2 {
 }
 
 /// How much hex layers affect render depth
-const HEX_Z_LAYER_DEPTH: f32 = 1.0;
+pub(crate) const HEX_Z_LAYER_DEPTH: f32 = 1.0;
 
 /// Tiles are ordered within a layer so that tiles lower on the screen draw
 /// over tiles above them, making a tile's top pixels draw over the bottom
 /// pixels of the tile above it, as required by `Tiling.md` to keep
 /// overlapping sprites deterministic. Grid y maps to screen-up, so the
 /// order term is negated in the transform below.
-const HEX_Y_DEPTH: f32 = 0.001;
+pub(crate) const HEX_Y_DEPTH: f32 = 0.001;
 
 pub fn get_coord_depth(coord: GamePos) -> f32 {
     HEX_Z_LAYER_DEPTH * coord.z as f32 - HEX_Y_DEPTH * coord.y as f32
