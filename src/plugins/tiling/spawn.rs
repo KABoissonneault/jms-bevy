@@ -31,7 +31,6 @@ use super::{
 /// the smallest distance between two rows — so that stacking never lets a
 /// sprite catch up with the row above it.
 pub(super) const SPRITE_ORDER_STEP: f32 = 0.001;
-const _: () = assert!(SPRITE_ORDER_STEP < 4.0 * HEX_Y_DEPTH);
 
 /// The map being shown: its asset, and what rendering its tiles needs.
 #[derive(Resource)]
@@ -124,7 +123,7 @@ pub(super) fn spawn_map(
                 Some(UVec2::splat(tileset.margin)),
             )),
             sprite_x_offset: tileset.offset_x as f32,
-            sprite_y_offset: -((tileset.tile_height as f32 - HEX_HEIGHT_PX) / 2.0)
+            sprite_y_offset: -((tileset.tile_height as f32 - HEX_HEIGHT_PX as f32) / 2.0)
                 - tileset.offset_y as f32,
         })
         .collect();

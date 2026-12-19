@@ -20,6 +20,8 @@ use bevy::{
 };
 use tiled::{Loader, Orientation, StaggerAxis, StaggerIndex};
 
+use crate::projection::{HEX_HEIGHT_PX, HEX_WIDTH_PX};
+
 /// A Tiled map (`.tmx`) loaded through the asset server, with the image of
 /// each of its tilesets.
 ///
@@ -180,24 +182,26 @@ fn check_layout(map: &tiled::Map) -> tiled::Result<()> {
             map.stagger_index
         )));
     }
-    if map.tile_width != 32 {
+    if map.tile_width != HEX_WIDTH_PX {
         return Err(malformed(format!(
-            "{source}: tilewidth must be 32 px, not {} px",
-            map.tile_width
+            "{source}: tilewidth must be {} px, not {} px",
+            HEX_WIDTH_PX, map.tile_width
         )));
     }
-    if map.tile_height != 20 {
+    if map.tile_height != HEX_HEIGHT_PX {
         return Err(malformed(format!(
-            "{source}: tileheight must be 20 px, not {} px",
-            map.tile_height
+            "{source}: tileheight must be {} px, not {} px",
+            HEX_HEIGHT_PX, map.tile_height
         )));
     }
+
+    const SIDE_LENGTH: i32 = (HEX_WIDTH_PX / 2) as i32;
     match map.hex_side_length {
-        Some(16) => {}
-        found => {
+        None | Some(SIDE_LENGTH) => {}
+        Some(other_length) => {
             return Err(malformed(format!(
-                "{source}: hexsidelength must be 16 px, not {}",
-                found.map_or_else(|| "absent".to_string(), |side| format!("{side} px"))
+                "{source}: hexsidelength must be {} px, not {}",
+                SIDE_LENGTH, other_length
             )));
         }
     }

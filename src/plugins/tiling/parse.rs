@@ -150,9 +150,9 @@ fn local_z(layer: &tiled::Layer) -> tiled::Result<i32> {
 /// steps only, with negative (up on screen, since Tiled's y points down)
 /// rising in z. `None` when the offset falls between two layers.
 pub(super) fn layer_z(offset_y: f32) -> Option<i32> {
-    let steps = -offset_y / HEX_Z_HEIGHT_OFFSET_PX;
+    let steps = -offset_y / HEX_Z_HEIGHT_OFFSET_PX as f32;
     let steps = steps.round() as i32;
-    (-offset_y == HEX_Z_HEIGHT_OFFSET_PX * steps as f32).then_some(steps)
+    (-offset_y == HEX_Z_HEIGHT_OFFSET_PX as f32 * steps as f32).then_some(steps)
 }
 
 /// What the walk gathers, per z layer.
@@ -383,9 +383,9 @@ pub(super) fn tile_grid_pos(x: i32, y: i32, z: i32, width: u32, height: u32) -> 
 fn point_game_pos(x: f32, y: f32, z: i32, width: u32, height: u32) -> Option<GamePos> {
     let (origin_col, origin_row) = origin_tile(width, height);
     // Tiled's y points down, the game's up.
-    let dx = x - 2.0 * DX_PX - 3.0 * DX_PX * origin_col as f32;
-    let dy = 2.0 * DY_PX + 4.0 * DY_PX * origin_row as f32 - y;
-    (dx % DX_PX == 0.0 && dy % DY_PX == 0.0)
+    let dx = x - 2.0 * DX_PX as f32 - 3.0 * DX_PX as f32 * origin_col as f32;
+    let dy = 2.0 * DY_PX as f32 + 4.0 * DY_PX as f32 * origin_row as f32 - y;
+    (dx % DX_PX as f32 == 0.0 && dy % DY_PX as f32 == 0.0)
         .then(|| GamePos::new(dx as i32 / DX_PX as i32, dy as i32 / DY_PX as i32, z))
 }
 
@@ -1165,10 +1165,10 @@ mod tests {
     #[test]
     fn layers_rise_with_negative_offsets() {
         assert_eq!(layer_z(0.0), Some(0));
-        assert_eq!(layer_z(-HEX_Z_HEIGHT_OFFSET_PX), Some(1));
-        assert_eq!(layer_z(-2.0 * HEX_Z_HEIGHT_OFFSET_PX), Some(2));
-        assert_eq!(layer_z(HEX_Z_HEIGHT_OFFSET_PX), Some(-1));
+        assert_eq!(layer_z(-(HEX_Z_HEIGHT_OFFSET_PX as f32)), Some(1));
+        assert_eq!(layer_z(-2.0 * HEX_Z_HEIGHT_OFFSET_PX as f32), Some(2));
+        assert_eq!(layer_z(HEX_Z_HEIGHT_OFFSET_PX as f32), Some(-1));
         // Between two layers: not a layer of the grid.
-        assert_eq!(layer_z(-HEX_Z_HEIGHT_OFFSET_PX / 2.0), None);
+        assert_eq!(layer_z(-(HEX_Z_HEIGHT_OFFSET_PX as f32) / 2.0), None);
     }
 }

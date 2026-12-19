@@ -10,15 +10,13 @@ All background elements render behind all the other layers. This has a Clear Col
 
 The default render layer. Most of the elements will be rendered there.
 
+The game field consists of grids of [[Tiling|hex tiles]] stacked along a z axis. Each xy position in the grid contains a tile entities and/or some occupying character entities. From the camera's perspective is a diametric projection (usually called 'isometric' in video games). The game's +x axis goes to the right of the screen, and both the +y and the +z axis go up on the screen, at different rates. Entities may overlap on the screen, and we need some rules to reliably tell which ones should be drawn on top of the other. This is determined by a depth value assign to each entity, which gives an ordering to 
+
+
+
 ### Overlay
 
 The overlay render layer for non-game elements that draw over everything else. These present information to the player without interacting with the game directly.
-
-### Game Layers
-
-Entities with positions in the game exist on a certain z-layer. Each z-layer has its own hex grid (see [[Tiling]]), and scenery or characters made be attached to one of the grids. 
-
-Within a given z-layer, elements can be divided into bottom and top. Floors are bottom elements, and characters and attachments are top elements. All bottoms elements are under all the top elements.
 
 ## Implementation notes
 
