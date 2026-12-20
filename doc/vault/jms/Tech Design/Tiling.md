@@ -47,7 +47,7 @@ Children: Tile, Map Object
 ### Tile
 
 Parent: Tile Layer
-Children: Child Sprite
+Children: Child Sprite (0 to N)
 
 Components:
 - Tile: Tag marking a Tile entity
@@ -92,6 +92,9 @@ Tag component found on every tile.
 
 ### TileState
 
+Values: Solid, Obstructed, Free (default) 
+
+If missing, assume Free. Used for movement and other collision operations.
 ## Rendering
 
 Much of the rendering of tiles is driven by [[Tiled Editor]] data. For pixel distances and other tile properties, see that page.
