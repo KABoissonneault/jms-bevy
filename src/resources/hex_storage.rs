@@ -32,6 +32,7 @@ use bevy::prelude::*;
 /// `bevy_ecs_tilemap`'s `TileStorage`, generalized to signed coordinates,
 /// z layers, and entities that aren't tiles.
 #[derive(Resource, Default)]
+#[cfg_attr(feature = "inspector", derive(Reflect), reflect(Resource))]
 pub struct HexStorage {
     /// Floor tiles per z layer, dense over the grid cells seen so far.
     layers: HashMap<i32, TileLayer>,
@@ -102,6 +103,7 @@ pub fn on_remove_tile(
 /// with an origin offset, since grid cells are signed. Holes are `None`,
 /// and the grid grows outward as tiles spawn beyond it.
 #[derive(Default)]
+#[cfg_attr(feature = "inspector", derive(Reflect))]
 struct TileLayer {
     /// Row-major cells spanning `[origin_col, origin_col + cols)` ×
     /// `[origin_row, origin_row + rows)`.
