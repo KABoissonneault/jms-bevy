@@ -32,7 +32,8 @@ pub(crate) struct ParsedMap {
 pub(crate) struct ParsedLayer {
     pub z: i32,
     /// One per hexagon holding a tile, in the order of the first Tiled tile
-    /// met on each.
+    /// met on each; the empty tiles minted for blocked edges
+    /// ([`mint_empty_tiles`]) come last.
     pub tiles: Vec<ParsedTile>,
     /// The map's point objects, in Tiled's order.
     pub objects: Vec<ParsedObject>,
@@ -291,10 +292,13 @@ impl<'a> MapLayers<'a> {
     fn finish(self) -> Vec<ParsedLayer> {
         self.layers
             .into_iter()
-            .map(|(z, layer)| ParsedLayer {
-                tiles: finish_tiles(layer.stacks),
-                objects: layer.objects,
-                z,
+            .map(|(z, mut layer)| {
+                mint_empty_tiles(&mut layer);
+                ParsedLayer {
+                    tiles: finish_tiles(layer.stacks),
+                    objects: layer.objects,
+                    z,
+                }
             })
             .collect()
     }
@@ -347,6 +351,69 @@ fn tile_edges(grid_pos: GridPos, types: &HashMap<GridPos, TileType>) -> TileEdge
             own.edge(Direction::NorthEast),
             shared(Direction::NorthEast),
         ),
+    }
+}
+
+/// Gives every blocked edge with no tile to store it an owner (`Tile Edges.md`):
+/// appends an empty tile to `layer` on each hexagon that owns one and holds no
+/// stack of its own.
+///
+/// A tile's southern edges are stored by its southern neighbors
+/// ([`TileEdges::owner`]), so an authored blocked southern edge facing a gap
+/// would be stored nowhere — and movement, which reads the owner's copy, would
+/// step through it. The owner then gets a stack: free, every edge free but the
+/// mirrored one, and nothing to draw. Where the owner already holds a stack,
+/// nothing is minted: [`tile_edges`] merges both sides into its stored edge.
+///
+/// Only authored edges are read. A solid tile's are all blocked too
+/// ([`TileType::with_solid_edges`]), but the edge governing a move never
+/// touches a solid tile, so minting for those would only waste entities. The
+/// empty tiles minted here block no southern edge: nothing cascades, and the
+/// mints are collected before any is inserted.
+fn mint_empty_tiles(layer: &mut LayerTiles) {
+    let mut mints: HashMap<GridPos, TileType> = HashMap::new();
+    for stack in &layer.stacks {
+        for direction in [Direction::SouthWest, Direction::South, Direction::SouthEast] {
+            if stack.tile_type.edge(direction) != EdgeState::Blocked {
+                continue;
+            }
+            let (owner_pos, owner_dir) = TileEdges::owner(stack.grid_pos, direction);
+            if layer.stack_at.contains_key(&owner_pos) {
+                continue;
+            }
+            // Blocked wins, so a repeated edge stays blocked.
+            let mint = mints.entry(owner_pos).or_insert(empty_tile_type());
+            match owner_dir {
+                Direction::NorthWest => mint.north_west = EdgeState::Blocked,
+                Direction::North => mint.north = EdgeState::Blocked,
+                Direction::NorthEast => mint.north_east = EdgeState::Blocked,
+                // `owner` hands southern directions back as northern copies.
+                Direction::SouthWest | Direction::South | Direction::SouthEast => {
+                    unreachable!("the owner holds the edge on its north side")
+                }
+            }
+        }
+    }
+    // Spawned in a stable order, whatever the map's: the same map gives the
+    // same tiles.
+    let mut mints: Vec<_> = mints.into_iter().collect();
+    mints.sort_by_key(|&(grid_pos, _)| (grid_pos.col, grid_pos.drow));
+    for (grid_pos, tile_type) in mints {
+        layer.stack_at.insert(grid_pos, layer.stacks.len());
+        layer.stacks.push(TileStack {
+            grid_pos,
+            tile_type,
+            sprites: vec![],
+        });
+    }
+}
+
+/// The type of an empty tile: free to occupy, every edge free — [`TileType`]'s
+/// defaults but for the state, which is solid.
+fn empty_tile_type() -> TileType {
+    TileType {
+        state: TileState::Free,
+        ..TileType::default()
     }
 }
 
@@ -872,6 +939,65 @@ mod tests {
     }
 
     #[test]
+    fn blocked_southern_edges_facing_a_gap_mint_an_empty_tile() {
+        let tileset = [
+            // Free, its south edge blocked.
+            free_tile(1, &enum_property("south", EDGE_STATE, "Blocked")),
+            // Free, its south-west edge blocked.
+            free_tile(2, &enum_property("south_west", EDGE_STATE, "Blocked")),
+            // Free, every edge free.
+            free_tile(3, ""),
+        ]
+        .join("");
+        let map = parsed(
+            &z_layer(
+                0,
+                tiles(&[((1, 2), 2), ((2, 1), 3), ((3, 1), 2), ((3, 2), 4)]),
+            ),
+            &tileset,
+        );
+        // The four tiles Tiled draws, and one empty tile per gap a blocked
+        // edge faces.
+        assert_eq!(map.layers[0].tiles.len(), 6);
+
+        // The gap south of (1, 2): free, nothing to draw, and holding the
+        // edge as its own northern copy.
+        let south = tile(&map, 1, 3, 0);
+        assert_eq!(south.state, TileState::Free);
+        assert_eq!(
+            south.edges,
+            TileEdges {
+                north: EdgeState::Blocked,
+                ..TileEdges::FREE
+            }
+        );
+        assert!(south.sprites.is_empty());
+
+        // Same, mirrored, on the gap south-west of (2, 1).
+        let south_west = tile(&map, 1, 1, 0);
+        assert_eq!(south_west.state, TileState::Free);
+        assert_eq!(
+            south_west.edges,
+            TileEdges {
+                north_east: EdgeState::Blocked,
+                ..TileEdges::FREE
+            }
+        );
+        assert!(south_west.sprites.is_empty());
+
+        // The south edge of (3, 1) faces a tile, (3, 2): no empty tile there,
+        // and the tile itself stores the edge. Nothing else is minted: the
+        // count above holds.
+        assert_eq!(
+            tile(&map, 3, 2, 0).edges,
+            TileEdges {
+                north: EdgeState::Blocked,
+                ..TileEdges::FREE
+            }
+        );
+    }
+
+    #[test]
     fn solid_tiles_block_all_their_edges() {
         let map = parsed(
             &z_layer(0, tiles(&[((0, 0), 1), ((0, 1), 2)])),
@@ -890,6 +1016,10 @@ mod tests {
                 ..TileEdges::FREE
             }
         );
+
+        // Gaps all around them, every edge blocked, and no empty tile: a
+        // solid tile's edges are never the ones a move is governed by.
+        assert_eq!(map.layers[0].tiles.len(), 2);
     }
 
     #[test]

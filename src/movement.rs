@@ -8,9 +8,9 @@
 //! layers the walking geometry on top: a step lands in the space above the
 //! destination xy's floor, which may sit one z layer below or above the
 //! current one. [`MoveEntity`] validates through [`can_walk`] and, only on
-//! success, writes the new [`GamePos`] — the source of truth. `Tiling.md`
-//! §Collision's blocked edges are not checked yet: [`TileEdges`] are
-//! imported but no movement code reads them.
+//! success, writes the new [`GamePos`] — the source of truth. [`can_traverse`]
+//! also reads `Tiling.md` §Collision's blocked edges: the one the step crosses,
+//! as the tile owning it stores it ([`TileEdges::owner`]).
 
 use crate::prelude::*;
 use bevy::prelude::*;
@@ -69,16 +69,27 @@ pub fn step_landing(
 
 /// Whether a step from `from` toward `direction` is allowed, and where it
 /// lands — the one place `Tiling.md` §Collision's move rule lives: the
-/// destination must be occupiable, and the shared edge between the tiles
-/// free. The edge rule has no reader yet: [`TileEdges`] are imported but
-/// unchecked.
+/// destination must be occupiable, and the edge the step crosses free. A step
+/// across z layers crosses two edges, one per layer, between the same two
+/// hexagons; only the one on the higher of the two layers counts (`Tiling.md`
+/// §Character). An edge is read from its owner tile's [`TileEdges`] — no tile
+/// there, or none stored, and the edge is free (`Tile Edges.md`).
 pub fn can_traverse(
     storage: &HexStorage,
     from: GridPos,
     direction: Direction,
     tile_states: &Query<&TileState>,
+    tile_edges: &Query<&TileEdges>,
 ) -> Option<GridPos> {
-    step_landing(storage, from, direction, tile_states)
+    let landing = step_landing(storage, from, direction, tile_states)?;
+    let check_z = from.layer.max(landing.layer);
+    let (owner_pos, owner_dir) = TileEdges::owner(from.at_layer(check_z), direction);
+    let edge_free = storage
+        .tile_at(owner_pos)
+        .and_then(|tile| tile_edges.get(tile).ok())
+        .and_then(|edges| edges.owned(owner_dir))
+        .is_none_or(|edge| edge == EdgeState::Free);
+    edge_free.then_some(landing)
 }
 
 /// Whether `for_entity` can walk a step from `from` toward `direction`,
@@ -88,8 +99,9 @@ pub fn can_walk(
     from: GridPos,
     direction: Direction,
     tile_states: &Query<&TileState>,
+    tile_edges: &Query<&TileEdges>,
 ) -> Option<GridPos> {
-    can_traverse(storage, from, direction, tile_states)
+    can_traverse(storage, from, direction, tile_states, tile_edges)
 }
 
 /// Moves an entity one hex toward `direction`, landing in the space above
@@ -119,9 +131,15 @@ impl Command for MoveEntity {
         // A read-only validation pass, then the single write of the source
         // of truth.
         let mut tile_state = world.query::<&TileState>();
+        let mut tile_edges = world.query::<&TileEdges>();
         let storage = world.resource::<HexStorage>();
-        let Some(landing) = can_walk(storage, tile_pos, self.direction, &tile_state.query(world))
-        else {
+        let Some(landing) = can_walk(
+            storage,
+            tile_pos,
+            self.direction,
+            &tile_state.query(world),
+            &tile_edges.query(world),
+        ) else {
             info!(
                 "{} cannot step {:?} from {from:?}; move rejected",
                 self.entity, self.direction
@@ -149,20 +167,41 @@ mod tests {
         world
     }
 
+    /// [`world_with_tiles`], with `TileEdges` on the `(col, row, layer, edges)`
+    /// tiles of `edges`, which must be in `tiles`.
+    fn world_with_edges(
+        tiles: &[(i32, i32, i32, TileState)],
+        edges: &[(i32, i32, i32, TileEdges)],
+    ) -> World {
+        let mut world = world_with_tiles(tiles);
+        for &(col, row, layer, tile_edges) in edges {
+            let pos = GridPos::from_offset(col, row, layer);
+            let tile = world
+                .resource::<HexStorage>()
+                .tile_at(pos)
+                .expect("edges on a tile that was not spawned");
+            world.entity_mut(tile).insert(tile_edges);
+        }
+        world
+    }
+
     /// Where a step from `from` toward `direction` lands in `world`.
     fn landing(world: &mut World, from: GridPos, direction: Direction) -> Option<GridPos> {
         let mut tile_states = world.query::<&TileState>();
+        let mut tile_edges = world.query::<&TileEdges>();
         can_walk(
             world.resource::<HexStorage>(),
             from,
             direction,
             &tile_states.query(world),
+            &tile_edges.query(world),
         )
     }
 
     #[test]
     fn steps_land_in_the_space_above_the_destination_floor() {
-        let mut world = world_with_tiles(&[(0, 0, 0, TileState::Solid), (1, 1, 0, TileState::Solid)]);
+        let mut world =
+            world_with_tiles(&[(0, 0, 0, TileState::Solid), (1, 1, 0, TileState::Solid)]);
         // The occupant stands in the air above its floor.
         let from = GridPos::from_offset(0, 0, 1);
         assert_eq!(
@@ -240,5 +279,132 @@ mod tests {
             world.get::<GamePos>(player),
             Some(&GamePos::from(GridPos::from_offset(1, 1, 1)))
         );
+    }
+
+    #[test]
+    fn blocked_edges_reject_the_step() {
+        // A fence tile north of the occupant, with its south edge blocked and
+        // the gap south of it empty: the empty tile minted on the gap holds
+        // that edge, as its own north one.
+        let gap = GridPos::from_offset(0, 1, 1);
+        let fence = GridPos::from_offset(0, 2, 1);
+        let mut world = world_with_edges(
+            &[
+                (0, 1, 0, TileState::Solid),
+                (0, 1, 1, TileState::Free),
+                (0, 2, 0, TileState::Solid),
+                (0, 2, 1, TileState::Free),
+                (-1, 2, 0, TileState::Solid),
+            ],
+            &[(
+                0,
+                1,
+                1,
+                TileEdges {
+                    north: EdgeState::Blocked,
+                    ..TileEdges::FREE
+                },
+            )],
+        );
+        // Into the fence from the gap, and back out of it: the same edge,
+        // read both ways.
+        assert_eq!(landing(&mut world, gap, Direction::North), None);
+        assert_eq!(landing(&mut world, fence, Direction::South), None);
+        // Only that edge: the north-west one of the same tile stays open.
+        assert_eq!(
+            landing(&mut world, gap, Direction::NorthWest),
+            Some(GridPos::from_offset(-1, 2, 1))
+        );
+    }
+
+    #[test]
+    fn stepping_down_reads_the_edge_at_the_occupants_layer() {
+        // A step down to the north crosses two edges between the two
+        // hexagons: one on the occupant's layer, one below, on its floor.
+        let floors = [(0, 0, 0, TileState::Solid), (0, 1, -1, TileState::Solid)];
+        let from = GridPos::from_offset(0, 0, 1);
+        let down = Some(GridPos::from_offset(0, 1, 0));
+
+        // As imported, a solid floor blocks all its edges. The lower edge is
+        // blocked, and does not count: the higher one, in the air above the
+        // floor, is free.
+        let mut world = world_with_edges(&floors, &[(0, 0, 0, TileEdges::BLOCKED)]);
+        assert_eq!(landing(&mut world, from, Direction::North), down);
+
+        // The same edge blocked on the occupant's layer rejects the step.
+        let mut world = world_with_edges(
+            &[
+                (0, 0, 0, TileState::Solid),
+                (0, 0, 1, TileState::Free),
+                (0, 1, -1, TileState::Solid),
+            ],
+            &[
+                (0, 0, 0, TileEdges::BLOCKED),
+                (
+                    0,
+                    0,
+                    1,
+                    TileEdges {
+                        north: EdgeState::Blocked,
+                        ..TileEdges::FREE
+                    },
+                ),
+            ],
+        );
+        assert_eq!(landing(&mut world, from, Direction::North), None);
+    }
+
+    #[test]
+    fn stepping_up_reads_the_edge_at_the_landings_layer() {
+        // A step up to the north, onto a ledge: the higher of the two layers
+        // is the landing's.
+        let from = GridPos::from_offset(0, 0, 1);
+        let up = Some(GridPos::from_offset(0, 1, 2));
+        let north_blocked = TileEdges {
+            north: EdgeState::Blocked,
+            ..TileEdges::FREE
+        };
+
+        // Blocked on the lower layer, the occupant's own: left unread.
+        let mut world = world_with_edges(
+            &[
+                (0, 0, 0, TileState::Solid),
+                (0, 0, 1, TileState::Free),
+                (0, 1, 1, TileState::Solid),
+            ],
+            &[(0, 0, 1, north_blocked)],
+        );
+        assert_eq!(landing(&mut world, from, Direction::North), up);
+
+        // Blocked on the higher layer, where the empty tile carrying it sits
+        // in the occupant's headroom: rejected.
+        let mut world = world_with_edges(
+            &[
+                (0, 0, 0, TileState::Solid),
+                (0, 0, 2, TileState::Free),
+                (0, 1, 1, TileState::Solid),
+            ],
+            &[(0, 0, 2, north_blocked)],
+        );
+        assert_eq!(landing(&mut world, from, Direction::North), None);
+    }
+
+    #[test]
+    fn edges_nobody_stores_are_free() {
+        let from = GridPos::from_offset(0, 0, 1);
+        let north = Some(GridPos::from_offset(0, 1, 1));
+
+        // No tile at the owner position: the air is open.
+        let mut world =
+            world_with_tiles(&[(0, 0, 0, TileState::Solid), (0, 1, 0, TileState::Solid)]);
+        assert_eq!(landing(&mut world, from, Direction::North), north);
+
+        // A tile there that stores no edges: just as open.
+        let mut world = world_with_tiles(&[
+            (0, 0, 0, TileState::Solid),
+            (0, 1, 0, TileState::Solid),
+            (0, 0, 1, TileState::Free),
+        ]);
+        assert_eq!(landing(&mut world, from, Direction::North), north);
     }
 }
