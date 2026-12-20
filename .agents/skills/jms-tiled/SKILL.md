@@ -1,6 +1,6 @@
 ---
 name: jms-tiled
-description: Reference for the Tiled integration — map import conventions (hexagonal staggered layout, layer z inherited through groups, tile merging, exact point positions, object classes spawning components) and the dev export of custom property types (regex filters, use-as contexts, the Tiled JSON format). Use when expanding or debugging Tiled import or export, adding new object classes, or authoring maps for the game.
+description: Reference for the Tiled integration — map import conventions (hexagonal staggered layout, layer z inherited through groups, tile merging, empty tiles minted for blocked edges, exact point positions, object classes spawning components) and the dev export of custom property types (regex filters, use-as contexts, the Tiled JSON format). Use when expanding or debugging Tiled import or export, adding new object classes, or authoring maps for the game.
 ---
 
 # JMS Tiled integration
@@ -56,6 +56,17 @@ Tiled has no elevation and its y points down; the game bridges both:
   several `Tile Sprite` children, later layers on top (`SPRITE_ORDER_STEP` of
   render depth each); their `TileType`s merge — strictest state
   (Solid > Obstructed > Free), an edge blocked on either side stays blocked.
+- A tile with an authored Blocked south edge facing a hexagon with no tile
+  mints an **empty tile** there (`mint_empty_tiles` in `parse.rs`): a `Tile`
+  with `TileState::Free`, no `Tile Sprite` children, carrying the mirrored
+  blocked edge on its north side (`TileEdges::owner` gives the owner position
+  and direction). Solid-derived edges mint nothing (Solid counts as
+  all-blocked, but no legal move's governing edge touches a solid tile), and
+  when the neighbor exists `tile_edges` already merges both sides — the mint
+  only fills missing owners, so every blocked edge is stored by some tile.
+  Empty tiles are otherwise normal tiles: registered in `HexStorage`,
+  replaced on hot reload. Movement (`can_traverse`) reads the shared edge at
+  the **highest** of the two tiles' z layers (`Tiling.md` §Character).
 - Tile classes are `jms::plugins::tiling::TileType` (or none = all defaults):
   `state` defaults to Solid, the six edges to Free. A `state`/edge property is
   the exported enum's class with a `:variant` member; Tiled omits the member
@@ -148,6 +159,9 @@ dev-only types only export from dev builds).
 - A layer or tile class that is neither the plugin's own nor empty fails the
   load (object classes are the exception: anything unregistered there just
   warns).
+- A blocked edge at the lower layer never blocks a cross-layer step: the
+  governing edge is the one at the highest of the two layers. Author fences
+  and cliff lips that should stop a step up or down on the **higher** layer.
 - Export ids are generated per run; re-exporting and re-importing into Tiled
   replaces types by name, not id.
 - Do not import/export `Handle<Image>`-like types by value in maps: they map
