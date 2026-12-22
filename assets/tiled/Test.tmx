@@ -1,16 +1,22 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<map version="1.11" tiledversion="1.12.2" orientation="hexagonal" renderorder="right-down" width="30" height="20" tilewidth="32" tileheight="20" infinite="0" hexsidelength="16" staggeraxis="x" staggerindex="odd" nextlayerid="18" nextobjectid="18">
+<map version="1.11" tiledversion="1.12.2" orientation="hexagonal" renderorder="right-down" width="30" height="20" tilewidth="32" tileheight="20" infinite="0" hexsidelength="16" staggeraxis="x" staggerindex="odd" nextlayerid="22" nextobjectid="19">
  <tileset firstgid="1" source="Test.tsx"/>
  <tileset firstgid="5" source="TestWallTile.tsx"/>
- <layer id="3" name="Tile Layer -1" class="jms::plugins::tiling::LayerType" width="30" height="20" offsetx="0" offsety="11">
+ <group id="18" name="Layer -1" class="jms::plugins::tiling::LayerType" offsetx="0" offsety="11">
   <properties>
    <property name="z" type="float" value="-1"/>
   </properties>
-  <data encoding="base64" compression="gzip">
+  <layer id="3" name="Tile Layer -1" width="30" height="20">
+   <data encoding="base64" compression="gzip">
    H4sIAAAAAAAAA2NgGAWjYOQCxoF2wAgALEh4IOykp/2j9tLH/oGwE91+ZHoUjAJsAAAfL87IYAkAAA==
   </data>
- </layer>
+  </layer>
+  <objectgroup id="19" name="Object Layer -1"/>
+ </group>
  <group id="10" name="Layer 0" class="jms::plugins::tiling::LayerType">
+  <properties>
+   <property name="z" type="float" value="0"/>
+  </properties>
   <layer id="1" name="Tile Layer 0" width="30" height="20">
    <data encoding="base64" compression="gzip">
    H4sIAAAAAAAAA2NgGAWDDTAi0YxofFrbC8JMaHYju4GW9uLDw8leQnbTEgwG/zJj4SNjWtmPbg897GUYQHsJ2U0PMBB2joJRMFgAADV57algCQAA
@@ -58,6 +64,12 @@
   <properties>
    <property name="z" type="float" value="3"/>
   </properties>
+  <layer id="20" name="Tile Layer 3" width="30" height="20">
+   <data encoding="base64" compression="gzip">
+   H4sIAAAAAAAAA+3BMQEAAADCoPVPbQlPoAAAeBoqs0udYAkAAA==
+  </data>
+  </layer>
+  <objectgroup id="21" name="Object Layer 3"/>
   <layer id="16" name="Tile Layer 3.5" width="30" height="20">
    <data encoding="base64" compression="gzip">
    H4sIAAAAAAAAA2NgGAVDBUgMkL3sA2DnQPgVZOdA+HUg7JQcADtHwSgYBaNgJAEAVbhcAGAJAAA=
