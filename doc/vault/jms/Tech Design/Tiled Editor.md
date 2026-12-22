@@ -78,9 +78,7 @@ Groups contain multiple layers or other groups. Their properties are combined wi
 
 A Layer containing Tiles. All Tileset elements are guaranteed to be parsed before reaching Layer elements.
 
-When multiple Tiled tile layers on the same z-layer provide the same tile location, their properties combine to give a single full game Tile entity. The order in which Tiled layers are found determines the relative render depth within the Tile: for a given tile on a given z-layer, if we have multiple sprites on different layers, then the sprite that came from a later Tiled layer must render on top. This depth offset must be smaller than the depth offset between rows: a sprite on game row 1 from Layer B must draw below a sprite on game row 0 from Layer A, despite Layer A coming first. In short, Tiled Layers only determine order _on the same tile_. 
-
-This means a Tile entity in game will have multiple child Tile Sprite entities at different Transform z.
+When multiple Tiled tile layers on the same z-layer provide the same tile location, their properties combine to give a single full game Tile entity. The Tile entity in game will have multiple child Tile Sprite entities for each layer providing the same tile. See the TileType for how properties combine, and how to order sprites.
 
 - offsetx: must be 0.
 - offsety: vertical pixel offset for the entire layer. Must be -11 times the local z value of this layer.
@@ -132,5 +130,27 @@ Handled by the Tiling plugin. Its TileType class contains properties shared by a
 
 Given that the same game tile may have Tiled tiles from multiple Tiled layers, these properties will have to combine in some way. For edges, EdgeState will be combined with the neighbor.
 
-- state: the default TileState of the tile. The strictest TileState wins: Solid > Obstructed > Free. Defaults to Solid.
-- north_west / north / north_east / south_west / south / south_east: the default EdgeState of the associated edge. The strictest EdgeState wins: Blocked > Free. Treat as Blocked for Solid tiles. Defaults to Free.
+- state: the default TileState of the tile. When combined, the strictest TileState wins: Solid > Obstructed > Free. If unspecified, defaults to Solid.
+- north_west / north / north_east / south_west / south / south_east: the default EdgeState of the associated edge. When combined, the strictest EdgeState wins: Blocked > Free. When unspecified, defaults to Free. For Solid tiles, treat as Blocked regardless of what's specified or not.
+#### Category
+
+To simplify some operations and diagnose questionable data, we should be able to put all the tiles in a tileset in one of the following categories. Tiles with properties that fit none of the categories must be diagnosed as an error, and fail map load.
+
+Obstacle
+- Condition: the tile has a tile state other than Free
+
+North wall
+- Condition: the tile is Free and has free edges on all three south edges, but one or multiple north edges are blocked
+- Effect: the sprite of the tile must be drawn behind overlapping entities on the same tile (ie: negative z offset)
+
+South wall
+- Condition: the tile is Free and has free edges on all three north edges, but one or multiple south edges are blocked
+- Effect: the sprite of the tile must be drawn above overlapping entities on the same tile (ie: positive z offset)
+
+Decoration
+- Condition: the tile is Free and all six edges are free
+- Effect: the sprite of the tile must be drawn above the north wall, but below overlapping entities (ie: small negative z offset)
+
+In short, rendering order: North wall < Decoration < Overlapping Entity < South Wall. Obstacles will not overlap with anything else on the same tile position, and do not need to be offset.
+
+For now, assume overlapping entities' sprites have a z offset of 0. Therefore, any z offset will work as long as north wall < decoration < 0, and south wall > 0.

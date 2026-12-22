@@ -29,7 +29,8 @@ asset server and each tileset needs a single image, rendered at tile size.
 
 **A rule the map breaks fails its load.** The loader also runs the tiling
 plugin's parse (`validate_map`): a map with a layer off its z, an unknown layer
-or tile class, a rotated tile, or an off-lattice point does not load at all —
+or tile class, a tileset tile fitting no render category, a rotated tile, or an
+off-lattice point does not load at all —
 the asset server reports the error and whatever was already spawned stays.
 Only what is merely unread (an unknown property) is warned about and skipped.
 The editor-side twin of these rules is Tiled's `Validate Map` command
@@ -55,9 +56,11 @@ Tiled has no elevation and its y points down; the game bridges both:
   z (including any `offsetx`), fails the load. Image layers are ignored.
 - Tiles land on the entity hierarchy of `Tiling.md` §Entities: a `Tile Layer`
   entity per z, holding a `Tile` per hexagon and the layer's map objects. Tiled
-  tiles from several layers on one hexagon **stack on one game tile** as
-  several `Tile Sprite` children, later layers on top (`SPRITE_ORDER_STEP` of
-  render depth each); their `TileType`s merge — strictest state
+  - Tiled tiles from several layers on one hexagon **stack on one game tile** as
+  several `Tile Sprite` children, ordered by the render category of each
+  contributing tileset tile (`Tiled Editor.md` §Category): north wall <
+  decoration < obstacles and the entities at 0 < south wall, ties keeping the
+  layers' order; their `TileType`s merge — strictest state
   (Solid > Obstructed > Free), an edge blocked on either side stays blocked.
 - A tile with an authored Blocked south edge facing a hexagon with no tile
   mints an **empty tile** there (`mint_empty_tiles` in `parse.rs`): a `Tile`
@@ -162,6 +165,11 @@ dev-only types only export from dev builds).
 - A layer or tile class that is neither the plugin's own nor empty fails the
   load (object classes are the exception: anything unregistered there just
   warns).
+- Every tileset tile is read before the layers (`Tiled Editor.md` §Tile
+  Layer), so the class, member-class and render-category rules hold for a
+  tileset tile no layer uses yet.
+- A free tileset tile blocking edges on both its north and its south side fits
+  no render category and fails the map (`TileType::category`).
 - A blocked edge at the lower layer never blocks a cross-layer step: the
   governing edge is the one at the highest of the two layers. Author fences
   and cliff lips that should stop a step up or down on the **higher** layer.

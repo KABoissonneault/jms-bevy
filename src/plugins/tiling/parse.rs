@@ -17,7 +17,7 @@ use bevy::prelude::*;
 
 use crate::prelude::*;
 
-use super::classes::{self, TileType};
+use super::classes::{self, TileCategory, TileType};
 
 /// A Tiled map as the game spawns it.
 pub(crate) struct ParsedMap {
@@ -48,8 +48,9 @@ pub(crate) struct ParsedTile {
     /// The tile's three northern edges, each blocked when either tile sharing
     /// it blocks it.
     pub edges: TileEdges,
-    /// What to draw, bottom first: one Tiled tile each, in the order their
-    /// layers were met.
+    /// What to draw, bottom first: one Tiled tile each, ordered by the
+    /// render category of its tileset tile (`Tiled Editor.md` §Category),
+    /// ties keeping the order their layers were met.
     pub sprites: Vec<ParsedSprite>,
 }
 
@@ -61,6 +62,9 @@ pub(crate) struct ParsedSprite {
     pub tile: u32,
     pub flip_h: bool,
     pub flip_v: bool,
+    /// How the tile draws among the sprites sharing its hexagon, from its
+    /// tileset tile's [`TileType`] (`Tiled Editor.md` §Category).
+    pub category: TileCategory,
 }
 
 /// A point object of the map, placed on the game grid.
@@ -86,7 +90,29 @@ pub(crate) fn parse_map(map: &tiled::Map) -> tiled::Result<ParsedMap> {
         }
     }
 
-    let mut layers = MapLayers::new(map);
+    // Every tileset tile is read before the layers (`Tiled Editor.md` §Tile
+    // Layer): a tile breaking a rule of its class fails the map whether a
+    // layer uses it yet or not, and each tile's render category — which
+    // orders the sprites stacked on a hexagon — must exist (§Category).
+    let mut tile_types = HashMap::new();
+    for (index, tileset) in map.tilesets().iter().enumerate() {
+        // In tile id order, so the same map fails the same way whatever
+        // order `tiled` hands its tiles out in.
+        let mut tiles: Vec<_> = tileset.tiles().collect();
+        tiles.sort_by_key(|&(id, _)| id);
+        for (id, tile) in tiles {
+            let tile_type = TileType::parse(&tile.user_type, &tile.properties, id)?;
+            let category = tile_type.category().ok_or_else(|| {
+                classes::malformed(format!(
+                    "tileset {}: tileset tile {id} fits no tile category: a free tile must not block edges on both its north and south sides",
+                    tileset.name
+                ))
+            })?;
+            tile_types.insert((index, id), (tile_type, category));
+        }
+    }
+
+    let mut layers = MapLayers::new(map, tile_types);
     walk(map.layers(), 0, &mut layers)?;
     Ok(ParsedMap {
         layers: layers.finish(),
@@ -159,6 +185,9 @@ pub(super) fn layer_z(offset_y: f32) -> Option<i32> {
 /// What the walk gathers, per z layer.
 struct MapLayers<'a> {
     map: &'a tiled::Map,
+    /// The type and render category of every tileset tile of the map, read
+    /// before the walk ([`parse_map`]). Keyed by tileset index and tile id.
+    tile_types: HashMap<(usize, u32), (TileType, TileCategory)>,
     /// Keyed by z, so the layers come out in z order whatever the map's.
     layers: BTreeMap<i32, LayerTiles>,
 }
@@ -182,9 +211,13 @@ struct LayerTiles {
 }
 
 impl<'a> MapLayers<'a> {
-    fn new(map: &'a tiled::Map) -> Self {
+    fn new(
+        map: &'a tiled::Map,
+        tile_types: HashMap<(usize, u32), (TileType, TileCategory)>,
+    ) -> Self {
         Self {
             map,
+            tile_types,
             layers: BTreeMap::new(),
         }
     }
@@ -210,24 +243,25 @@ impl<'a> MapLayers<'a> {
                         "Tiled tile at ({x}, {y}) of z layer {z}: rotated tiles are not supported"
                     )));
                 }
-                // A tileset tile the file says nothing about has neither class
-                // nor properties: the default type.
-                let tile_type = match layer_tile.get_tile() {
-                    None => TileType::default(),
-                    Some(tile) => {
-                        TileType::parse(&tile.user_type, &tile.properties, layer_tile.id())?
-                    }
-                };
+                // The tileset tile was read before the layers, so its type
+                // and render category are already in hand. A tile the file
+                // says nothing about has neither class nor properties: the
+                // default type, solid and obstacle.
+                let &(tile_type, category) = self
+                    .tile_types
+                    .get(&(layer_tile.tileset_index(), layer_tile.id()))
+                    .unwrap_or(&(TileType::default(), TileCategory::Obstacle));
                 let sprite = ParsedSprite {
                     tileset: layer_tile.tileset_index(),
                     tile: layer_tile.id(),
                     flip_h: layer_tile.flip_h,
                     flip_v: layer_tile.flip_v,
+                    category,
                 };
                 let grid_pos =
                     tile_grid_pos(x as i32, y as i32, z, self.map.width, self.map.height);
                 // Tiled tiles from several layers on one hexagon make one game
-                // tile; the later layers draw on top of the earlier ones.
+                // tile; `finish_tiles` orders their sprites by category.
                 match layer.stack_at.get(&grid_pos) {
                     Some(&index) => {
                         let stack = &mut layer.stacks[index];
@@ -313,11 +347,16 @@ fn finish_tiles(stacks: Vec<TileStack>) -> Vec<ParsedTile> {
         .collect();
     stacks
         .into_iter()
-        .map(|stack| ParsedTile {
-            grid_pos: stack.grid_pos,
-            state: stack.tile_type.state,
-            edges: tile_edges(stack.grid_pos, &types),
-            sprites: stack.sprites,
+        .map(|mut stack| {
+            // Bottom first is the category order (Tiled Editor.md §Category);
+            // a stable sort keeps the layers' order within a category.
+            stack.sprites.sort_by_key(|sprite| sprite.category);
+            ParsedTile {
+                grid_pos: stack.grid_pos,
+                state: stack.tile_type.state,
+                edges: tile_edges(stack.grid_pos, &types),
+                sprites: stack.sprites,
+            }
         })
         .collect()
 }
@@ -893,7 +932,7 @@ mod tests {
         let map = parsed(&format!("{lower}{upper}"), &tileset);
 
         // One hexagon, two Tiled tiles: one game tile holding both sprites,
-        // the later layer's last so it draws on top, with the strictest state.
+        // with the strictest state.
         assert_eq!(tile(&map, 0, 0, 0).state, TileState::Obstructed);
         assert_eq!(sprites(&map, 0, 0, 0), [1, 3]);
         assert_eq!(sprites(&map, 3, 2, 0), [1, 0]);
@@ -935,6 +974,61 @@ mod tests {
                 north: EdgeState::Blocked,
                 ..TileEdges::FREE
             }
+        );
+    }
+
+    #[test]
+    fn sprites_stack_by_their_tile_category_not_layer_order() {
+        let tileset = [
+            // Free, every edge free: a decoration.
+            free_tile(1, ""),
+            // Free, its north edge blocked: a north wall.
+            free_tile(2, &enum_property("north", EDGE_STATE, "Blocked")),
+            // Free, its south edge blocked: a south wall.
+            free_tile(3, &enum_property("south", EDGE_STATE, "Blocked")),
+            // Obstructed: an obstacle.
+            state_tile(4, "Obstructed", ""),
+        ]
+        .join("");
+        // Three layers on one z, in the order they are met: the first draws
+        // a south wall over an obstacle, the second a decoration over
+        // another decoration, the last a north wall.
+        let walls = z_layer(0, tiles(&[((0, 0), 4), ((1, 0), 5)]));
+        let floors = z_layer(0, tiles(&[((0, 0), 2), ((1, 0), 2)]));
+        let north = z_layer(0, tiles(&[((0, 0), 3)]));
+        let map = parsed(&format!("{walls}{floors}{north}"), &tileset);
+
+        // Bottom first is the category order, whatever the layers' order: a
+        // wall met last draws under a decoration met first, and the later
+        // decoration under the first layer's obstacle. (Tile ids, not gids.)
+        assert_eq!(sprites(&map, 0, 0, 0), [2, 1, 3]);
+        assert_eq!(sprites(&map, 1, 0, 0), [1, 4]);
+    }
+
+    #[test]
+    fn tileset_tiles_must_fit_a_render_category() {
+        // Free while blocking edges on both its north and south sides: no
+        // category says how it draws.
+        let questionable = free_tile(
+            3,
+            &format!(
+                "{}{}",
+                enum_property("north", EDGE_STATE, "Blocked"),
+                enum_property("south", EDGE_STATE, "Blocked")
+            ),
+        );
+        // A layer drawing the questionable tile fails.
+        let used = z_layer(0, tiles(&[((0, 0), 4)]));
+        assert!(
+            rejection(parse(&used, &questionable)).contains("fits no tile category"),
+            "a used tile of no category must fail"
+        );
+        // So does one no layer draws: every tileset tile is read before the
+        // layers, and questionable data is diagnosed however hidden.
+        let unused = z_layer(0, tiles(&[((0, 0), 1)]));
+        assert!(
+            rejection(parse(&unused, &questionable)).contains("fits no tile category"),
+            "an unused tile of no category must fail too"
         );
     }
 

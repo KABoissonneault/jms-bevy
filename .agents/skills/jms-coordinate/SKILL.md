@@ -61,9 +61,9 @@ pixel_delta(GamePos::new(0, 0, z)).x, .y, get_coord_depth(GamePos::new(0, 0, z))
 // Tile: its position, with no z term — the layer carries it
 pixel_delta(game_pos.at_layer(0)).x, .y, get_coord_depth(game_pos.at_layer(0))
 // Tile Sprite: its offset within the tile
-sprite_x_offset, sprite_y_offset, SPRITE_ORDER_STEP * index
+sprite_x_offset, sprite_y_offset, category_offset + SPRITE_TIEBREAK_STEP * ties
 // = (DX_PX * x, DY_PX * y + HEX_Z_HEIGHT_OFFSET_PX * z + sprite_y_offset,
-//    get_coord_depth(game_pos) + SPRITE_ORDER_STEP * index)
+//    get_coord_depth(game_pos) + category_offset + SPRITE_TIEBREAK_STEP * ties)
 ```
 
 `sprite_y_offset` is applied in world space, where negative = down: the
@@ -94,10 +94,13 @@ between the hierarchy levels above (`HEX_Z_LAYER_DEPTH` = 1.0 in
   (Tiling.md: a tile's top must cover the bottom of the tile above). Grid +y is
   screen-up, so screen-lower means smaller y — hence the negated depth term
   `- HEX_Y_DEPTH * y`.
-- Sprites stacked on one tile (one per Tiled layer drawing on that hexagon) are
-  `SPRITE_ORDER_STEP` (0.001) apart, later layers on top. The step is asserted
-  smaller than one grid row (`4.0 * HEX_Y_DEPTH`), so stacking never lets a
-  sprite catch up with the row above it.
+- Sprites stacked on one tile are ordered by their tileset tile's render
+  category (`Tiled Editor.md` §Category), not by layer order: `SPRITE_ORDER_STEP`
+  (0.001) bands of north wall (-2 steps) < decoration (-1) < obstacle and the
+  entities (0) < south wall (+1), with ties within a category
+  `SPRITE_TIEBREAK_STEP` (0.000001) apart, later layers on top. Every step
+  stays far under one grid row's worth of depth, so no offset lets a sprite
+  catch up with the row above it.
 
 ## Pitfalls
 
@@ -112,9 +115,9 @@ between the hierarchy levels above (`HEX_Z_LAYER_DEPTH` = 1.0 in
 - `GridPos::to_offset` must stay the exact inverse of `from_offset`: the
   `+ (col & 1)` before the division keeps negative odd drows from truncating
   onto the even drow above them (they would collide in `HexStorage`).
-- `SPRITE_ORDER_STEP`'s assert only bounds one step: four sprites can stack on
-  one tile before the topmost ties with a bottom sprite on the row below, and
-  nothing caps how many stack.
+- Sprite stacking offsets stay tiny (a few `SPRITE_ORDER_STEP`s), but nothing
+  caps how many stack: a thousand sprites of one category on one hexagon would
+  tie into the neighboring category's band.
 
 If conventions ever change, update together: `pixel_delta` and its doc comment,
 the transform/depth term in `tiling/spawn.rs`, the `projection.rs` tests, and reflect

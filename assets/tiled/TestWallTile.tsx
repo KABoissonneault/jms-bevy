@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<tileset version="1.10" tiledversion="1.12.2" name="TestWallTile" tilewidth="32" tileheight="32" tilecount="256" columns="16">
+<tileset version="1.11" tiledversion="1.12.2" name="TestWallTile" tilewidth="32" tileheight="32" tilecount="256" columns="16">
  <tileoffset x="0" y="12"/>
  <image source="../sprites/tilemaps/test_wall_tiles.png" width="512" height="512"/>
  <tile id="0" type="jms::plugins::tiling::TileType"/>
@@ -37,7 +37,7 @@
    </property>
    <property name="state" type="class" propertytype="jms::components::tile::TileState">
     <properties>
-     <property name=":variant" propertytype="jms::components::tile::TileState:::Variant" value="Free"/>
+     <property name=":variant" propertytype="jms::components::tile::TileState:::Variant" value="Obstructed"/>
     </properties>
    </property>
   </properties>

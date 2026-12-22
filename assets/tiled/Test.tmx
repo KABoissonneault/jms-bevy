@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<map version="1.11" tiledversion="1.12.2" orientation="hexagonal" renderorder="right-down" width="30" height="20" tilewidth="32" tileheight="20" infinite="0" hexsidelength="16" staggeraxis="x" staggerindex="odd" nextlayerid="22" nextobjectid="19">
+<map version="1.11" tiledversion="1.12.2" orientation="hexagonal" renderorder="right-down" width="30" height="20" tilewidth="32" tileheight="20" infinite="0" hexsidelength="16" staggeraxis="x" staggerindex="odd" nextlayerid="28" nextobjectid="19">
  <tileset firstgid="1" source="Test.tsx"/>
  <tileset firstgid="5" source="TestWallTile.tsx"/>
  <group id="18" name="Layer -1" class="jms::plugins::tiling::LayerType" offsetx="0" offsety="11">
@@ -38,7 +38,7 @@
     <point/>
    </object>
   </objectgroup>
-  <layer id="9" name="Tile Layer 1.5" width="30" height="20">
+  <layer id="9" name="Tile Layer 1B" width="30" height="20">
    <data encoding="base64" compression="gzip">
    H4sIAAAAAAAAA2NgGAWDDYjhEJcYIHvZB8BeWvsVBKSx2Elrv8IAsp/pZScIwPwsSUc7R8EoGAWjYCQCAIwO/2RgCQAA
   </data>
@@ -54,7 +54,7 @@
   </data>
   </layer>
   <objectgroup id="14" name="Object Layer 2"/>
-  <layer id="15" name="Tile Layer 2.5" width="30" height="20">
+  <layer id="15" name="Tile Layer 2B" width="30" height="20">
    <data encoding="base64" compression="gzip">
    H4sIAAAAAAAAA2NgGAVDBUgMkL3sA2DnQPgVZOdA+HUg7JQcADtHwSgYBaNgJAEAVbhcAGAJAAA=
   </data>
@@ -70,10 +70,32 @@
   </data>
   </layer>
   <objectgroup id="21" name="Object Layer 3"/>
-  <layer id="16" name="Tile Layer 3.5" width="30" height="20">
+  <layer id="16" name="Tile Layer 3B" width="30" height="20">
    <data encoding="base64" compression="gzip">
    H4sIAAAAAAAAA2NgGAVDBUgMkL3sA2DnQPgVZOdA+HUg7JQcADtHwSgYBaNgJAEAVbhcAGAJAAA=
   </data>
   </layer>
+ </group>
+ <group id="22" name="Layer 4" class="jms::plugins::tiling::LayerType" offsetx="0" offsety="-44">
+  <properties>
+   <property name="z" type="float" value="4"/>
+  </properties>
+  <layer id="23" name="Tile Layer 4" width="30" height="20">
+   <data encoding="base64" compression="gzip">
+   H4sIAAAAAAAAA+3BMQEAAADCoPVPbQlPoAAAeBoqs0udYAkAAA==
+  </data>
+  </layer>
+  <objectgroup id="24" name="Object Layer 4"/>
+ </group>
+ <group id="25" name="Layer 5" class="jms::plugins::tiling::LayerType" offsetx="-24" offsety="20">
+  <properties>
+   <property name="z" type="float" value="5"/>
+  </properties>
+  <layer id="26" name="Tile Layer 5" width="30" height="20">
+   <data encoding="base64" compression="gzip">
+   H4sIAAAAAAAAA+3BMQEAAADCoPVPbQlPoAAAeBoqs0udYAkAAA==
+  </data>
+  </layer>
+  <objectgroup id="27" name="Object Layer 5"/>
  </group>
 </map>

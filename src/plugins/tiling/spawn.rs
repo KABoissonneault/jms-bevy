@@ -22,15 +22,24 @@ use crate::third_party::tiled::TiledMap;
 
 use super::{
     TEST_MAP_PATH,
+    classes::TileCategory,
     parse::{self, ParsedLayer},
 };
 
-/// Render-depth step between the sprites stacked on one tile, so that the
-/// sprite from the later Tiled layer draws on top (`Tiled Editor.md` §Tile
-/// Layer). Each step stays under one grid row's worth of depth — four game y,
-/// the smallest distance between two rows — so that stacking never lets a
-/// sprite catch up with the row above it.
+/// Render-depth step between the categories of the sprites stacked on one
+/// tile (`Tiled Editor.md` §Category): the north wall draws two steps behind
+/// a decoration's one, both behind the entities at no offset, which draw
+/// behind a south wall's one step forward. Obstacles sit at no offset — they
+/// overlap nothing on their hexagon. Each step stays well under one grid
+/// row's worth of depth (four game y), so no offset lets a sprite catch up
+/// with the row above it.
 pub(super) const SPRITE_ORDER_STEP: f32 = 0.001;
+
+/// Render-depth step between the sprites of one category stacked on a tile,
+/// keeping the order their layers were met in without crossing into the
+/// neighboring category's band ([`SPRITE_ORDER_STEP`]). A thousand sprites of
+/// one category on one hexagon would cross it; nothing caps how many stack.
+const SPRITE_TIEBREAK_STEP: f32 = 0.000001;
 
 /// The map being shown: its asset, and what rendering its tiles needs.
 #[derive(Resource)]
@@ -174,8 +183,21 @@ fn tile_transform(game_pos: GamePos) -> Transform {
     )
 }
 
+/// Render-depth offset of a sprite of `category`, relative to its tile: the
+/// category's place in `Tiled Editor.md`'s rendering order — north wall <
+/// decoration < the entities at 0 < south wall.
+fn sprite_category_offset(category: TileCategory) -> f32 {
+    match category {
+        TileCategory::NorthWall => -2.0 * SPRITE_ORDER_STEP,
+        TileCategory::Decoration => -SPRITE_ORDER_STEP,
+        TileCategory::Obstacle => 0.0,
+        TileCategory::SouthWall => SPRITE_ORDER_STEP,
+    }
+}
+
 /// Spawns a `Tile` entity per game tile of `layer`, each holding one `Tile
-/// Sprite` child per Tiled tile drawn on its hexagon.
+/// Sprite` child per Tiled tile drawn on its hexagon, bottom first — the
+/// parse ordered them by category (`Tiled Editor.md` §Category).
 fn spawn_tiles(
     commands: &mut ChildSpawnerCommands,
     layer: &ParsedLayer,
@@ -196,7 +218,18 @@ fn spawn_tiles(
                 Visibility::default(),
             ))
             .with_children(|tile_commands| {
-                for (index, sprite) in tile.sprites.iter().enumerate() {
+                // The sprites arrive in category order, so the sprites of a
+                // category are contiguous: the ties count from 0 per category.
+                let mut ties = 0_u32;
+                let mut last_category = None;
+                for sprite in &tile.sprites {
+                    match last_category {
+                        Some(same) if same == sprite.category => ties += 1,
+                        _ => {
+                            ties = 0;
+                            last_category = Some(sprite.category);
+                        }
+                    }
                     let atlas = &tilesets[sprite.tileset];
                     tile_commands.spawn((
                         Sprite {
@@ -212,7 +245,8 @@ fn spawn_tiles(
                         Transform::from_xyz(
                             atlas.sprite_x_offset,
                             atlas.sprite_y_offset,
-                            SPRITE_ORDER_STEP * index as f32,
+                            sprite_category_offset(sprite.category)
+                                + SPRITE_TIEBREAK_STEP * ties as f32,
                         ),
                     ));
                 }

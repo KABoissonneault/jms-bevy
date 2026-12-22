@@ -7,40 +7,53 @@
 //
 //     Layer {z}              GroupLayer, class jms::plugins::tiling::LayerType,
 //                            float property z, offset (0, -11*z)
-//     ├─ Tile Layer {z}      TileLayer, no class, no properties
+//     ├─ tile layers         TileLayer, no class, no properties — any number
 //     └─ Object Layer {z}    ObjectGroup, no class, no properties
 //
 // Tiled has no elevation: a layer's class adds its z to the z of the groups
 // above it, and its vertical offset backs that (11 px per z, negative being
 // up on screen). The loader fails the map unless the offset is exactly that
-// and the horizontal one is 0. Layers stack in document order, bottom first,
-// so the groups are kept in ascending z, and so are a group's two children.
-// Legacy "front" layers named like `Tile Layer 1.5` are deprecated: never
-// created here, only warned about.
+// and the horizontal one is 0. Names carry no meaning to the game — Layer
+// {z}, Tile Layer {z} and Object Layer {z} are only the names new layers
+// are created with, never something to repair or require. The groups are
+// kept in ascending z, and a group's tile layers may stack by the game's
+// tile categories (Tiled Editor.md §Category), which the tileset tiles'
+// own properties declare — an extra layer needs no name or property of its
+// own to say "wall".
 //
 // Commands, in the Map menu (bind shortcuts in Edit -> Preferences ->
 // Keyboard by searching for their text):
 //
 //     Make Z Levels        jms.MakeZLevels     create or repair Z Levels [M..N]
-//     Next Z Level         jms.NextZLevel      Tile/Object Layer {z} -> {z+1}
-//     Previous Z Level     jms.PreviousZLevel  Tile/Object Layer {z} -> {z-1}
+//     Next Z Level         jms.NextZLevel      the selection one Z Level up
+//     Previous Z Level     jms.PreviousZLevel  the selection one Z Level down
 //     Validate Map (JMS)   jms.ValidateMap     read-only check of the map
 //
 // Make Z Levels asks for an inclusive range (negatives allowed) with a
 // Dialog — the ScriptDialog class, `Dialog` in scripts, read back from its
 // text inputs — and reconciles every Z Level in it, idempotently:
-// a missing group is created; an existing one has its class, z, offsets and
-// name repaired; the canonical `Tile Layer {z}` / `Object Layer {z}` are
-// moved in from wherever they are to indices 0 and 1, or created (a tile
-// layer sized to the map). A moved layer that declared its own z hands it
-// over to its group, so it stays on the same Z Level. Nothing is deleted, no
-// tile or object is touched, and other children of a group stay after the
-// canonical two. The whole run is one undo step.
+// a missing group is created; an existing one has its class, z and offsets
+// repaired, its name left alone. Loose tile and object layers — those under
+// no Z Level group — whose chain to the top declares a z move under the
+// group of that z level (the z properties sum down the chain, as the game
+// reads it), their own class, z and offset handed over to it, so they stay
+// on the same Z Level; a group still without a tile layer then gets one
+// named "Tile Layer {z}", sized to the map, and one without an object layer
+// gets "Object Layer {z}". That invariant holds for groups of the LayerType
+// class only — a group without it is never given layers, staying free to
+// organize metadata in the editor. Loose layers that declare no z anywhere
+// are not touched, and loose layers whose z level lies outside the range
+// are left for another run. Nothing is deleted, no tile or object is
+// touched, and adopted layers join the group after its existing children.
+// The whole run is one undo step.
 //
 // Validate Map mirrors the loader (`src/third_party/tiled.rs`,
 // `src/plugins/tiling/parse.rs` and `classes.rs`): an [error] means the game
 // will not load the map, a [warning] that it loads it off-convention. Keep
-// these checks in sync when the loader's rules change. Point
+// these checks in sync when the loader's rules change. Every tileset tile is
+// checked like the loader reads them before the layers: its class, the
+// classes of the TileType members it declares, and that it fits one of the
+// game's render categories (Tiled Editor.md §Category). Point
 // objects are checked against the loader's lattice from their raw pixel
 // position — the offsets of the groups above an object layer are the rise of
 // their z, not a move on the grid, and do not enter, as in the loader.
@@ -85,33 +98,22 @@ const MAP_TILE_WIDTH = 32;
 const MAP_TILE_HEIGHT = 20;
 const MAP_HEX_SIDE_LENGTH = 16;
 
-// Legacy "front" layers end in this (`Tile Layer 1.5`): deprecated.
-const LEGACY_SUFFIX = '.5';
-
-// Make Z Levels refuses a wider range: each Z Level is a group and two
-// layers, and a mistyped range should not freeze the editor.
+// Make Z Levels refuses a wider range: each Z Level is a group with at
+// least two layers, and a mistyped range should not freeze the editor.
 const MAX_RANGE = 200;
 
 // Beyond this many validation issues, the rest are only counted.
 const MAX_ISSUES = 500;
 
+// The names new layers are created with — defaults only, nothing requires
+// them. `kind` is 'group', 'tile' or 'object'.
 const KIND_PREFIX = { group: 'Layer ', tile: 'Tile Layer ', object: 'Object Layer ' };
 
 function canonicalName(kind, z) {
     return KIND_PREFIX[kind] + z;
 }
 
-// The kind and z of a canonical layer name, or null for any other name
-// (`Tile Layer 1.5` is not one: Z Levels are whole).
-function parseCanonicalName(name) {
-    const match = /^(Tile Layer|Object Layer|Layer) (-?\d+)$/.exec(name);
-    if (!match)
-        return null;
-    const kind = match[1] === 'Tile Layer' ? 'tile' : (match[1] === 'Object Layer' ? 'object' : 'group');
-    return { kind: kind, z: parseInt(match[2], 10) };
-}
-
-// Whether `layer` is of the kind its canonical name implies.
+// Whether `layer` is of `kind` ('group', 'tile' or 'object').
 function isOfKind(layer, kind) {
     if (kind === 'group')
         return layer.isGroupLayer;
@@ -188,22 +190,17 @@ function offsetProblem(layer, z) {
 }
 
 // The z a top-level group is a Z Level at: the z property of one of class
-// LayerType, as the game reads it — or, for a group without a class whose
-// name is canonical (`Layer 1` that lost its class, which the game reads at
-// z 0 until Make Z Levels repairs it), the z in its name. `undefined` for
-// any other layer, and `null` for a Z Level group whose z property the game
-// cannot read.
+// LayerType, as the game reads it. `undefined` for any other layer, and
+// `null` for a Z Level group whose z property the game cannot read. Names
+// play no part: a group of another class, or of none, is not a Z Level
+// group, whatever it is called.
 function zLevelZ(layer) {
     if (!layer.isGroupLayer || layer.parentLayer !== null)
         return undefined;
-    if (layer.className === LAYER_TYPE_CLASS) {
-        const read = readLayerZ(layer);
-        return read.z !== undefined ? read.z : null;
-    }
-    if (layer.className !== '')
+    if (layer.className !== LAYER_TYPE_CLASS)
         return undefined;
-    const canonical = parseCanonicalName(layer.name);
-    return canonical !== null && canonical.kind === 'group' ? canonical.z : undefined;
+    const read = readLayerZ(layer);
+    return read.z !== undefined ? read.z : null;
 }
 
 function isZLevelGroup(layer) {
@@ -224,17 +221,20 @@ function indexOfLayer(owner, layer) {
 
 // ===== Make Z Levels =====
 
-// What the map holds that Make Z Levels works with: the Z Level groups by z
-// (the first in document order when two share a z), the canonical tile and
-// object layers by z wherever they are, and the Z Level groups whose z
-// property the game cannot read.
+// What the map holds that Make Z Levels works with: the Z Level groups by
+// z (the first in document order when two share a z), and the loose tile
+// and object layers — those under no Z Level group — whose chain to the top
+// declares a z, which Make Z Levels adopts into the group of that z level
+// (the sum of the z properties down the chain, as the game reads it).
+// Loose layers that declare no z anywhere belong where they are and are not
+// listed; the Z Level groups whose z property the game cannot read are.
 function inventory(map) {
     const groups = new Map();
-    const tileLayers = new Map();
-    const objectLayers = new Map();
     const unreadableGroups = [];
+    const loose = [];
+    const unreadableLoose = [];
 
-    walkLayers(map.layers, null, (layer, parent) => {
+    walkLayers(map.layers, null, (layer) => {
         const groupZ = zLevelZ(layer);
         if (groupZ !== undefined) {
             if (groupZ === null)
@@ -243,28 +243,64 @@ function inventory(map) {
                 groups.set(groupZ, layer);
             return;
         }
-
-        const canonical = parseCanonicalName(layer.name);
-        if (canonical === null || !isOfKind(layer, canonical.kind))
+        if (!layer.isTileLayer && !layer.isObjectLayer)
             return;
-        const target = canonical.kind === 'tile' ? tileLayers
-                      : canonical.kind === 'object' ? objectLayers : null;
-        if (target !== null && !target.has(canonical.z))
-            target.set(canonical.z, layer);
+
+        // Climbs to the top, collecting the z the layer's chain declares and
+        // stopping at a Z Level group: under one, the layer is placed
+        // already, whatever it declares.
+        let placed = false;
+        let z = 0;
+        let declared = false;
+        let unreadable = null;
+        let ancestor = layer.parentLayer;
+        while (ancestor !== null && !placed) {
+            if (isZLevelGroup(ancestor)) {
+                placed = true;
+            } else {
+                if (ancestor.className === LAYER_TYPE_CLASS && ancestor.property('z') !== undefined) {
+                    const read = readLayerZ(ancestor);
+                    if (read.error !== undefined)
+                        unreadable = read.error;
+                    else {
+                        z += read.z;
+                        declared = true;
+                    }
+                }
+                ancestor = ancestor.parentLayer;
+            }
+        }
+        if (placed)
+            return;
+        if (layer.className === LAYER_TYPE_CLASS && layer.property('z') !== undefined) {
+            const read = readLayerZ(layer);
+            if (read.error !== undefined)
+                unreadable = read.error;
+            else {
+                z += read.z;
+                declared = true;
+            }
+        }
+        if (unreadable !== null) {
+            unreadableLoose.push(layer);
+        } else if (declared) {
+            loose.push({ layer: layer, z: z });
+        }
     });
 
     return {
         groups: groups,
-        tileLayers: tileLayers,
-        objectLayers: objectLayers,
         unreadableGroups: unreadableGroups,
+        loose: loose,
+        unreadableLoose: unreadableLoose,
     };
 }
 
 // Brings the Z Level group `group` in line for z `z`: class, z property (a
-// float, as the LayerType class declares the member), offsets and name.
-// Records what changed, unless the group was just created (it is then only
-// listed as created).
+// float, as the LayerType class declares the member) and offsets. The name
+// is left alone — names are defaults for new layers only. Records what
+// changed, unless the group was just created (it is then only listed as
+// created).
 function repairGroup(group, z, summary, created) {
     const note = (line) => { if (!created) summary.fixed.push(line); };
     if (group.className !== LAYER_TYPE_CLASS) {
@@ -279,12 +315,6 @@ function repairGroup(group, z, summary, created) {
     if (group.offset.x !== 0 || group.offset.y !== offsetY) {
         group.offset = Qt.point(0, offsetY);
         note(describe(group) + ': offset set to (0, ' + offsetY + ')');
-    }
-    const name = canonicalName('group', z);
-    if (group.name !== name) {
-        const old = group.name;
-        group.name = name;
-        summary.fixed.push('group "' + old + '" renamed to "' + name + '"');
     }
 }
 
@@ -307,10 +337,10 @@ function placeInGroup(group, layer, index, summary) {
     summary.moved.push(describe(layer) + ' moved to index ' + index + ' of ' + describe(group));
 }
 
-// Hands the z a canonical child declared itself over to its Z Level group,
+// Hands the z a loose layer declared itself over to its Z Level group,
 // which now carries it: without this, a top-level `Tile Layer -1` of class
 // LayerType moved into `Layer -1` would stack to z -2. Its tiles and objects
-// are not touched.
+// are not touched, and its name stays.
 function moveToGroupZ(layer, summary) {
     if (layer.className === LAYER_TYPE_CLASS) {
         layer.className = '';
@@ -332,6 +362,22 @@ function reconcileZLevels(map, from, to, summary) {
     const found = inventory(map);
     for (const group of found.unreadableGroups)
         summary.skipped.push(describe(group) + ' (its z property is not a whole number)');
+    for (const layer of found.unreadableLoose)
+        summary.skipped.push(describe(layer) + ' (its z property is not a whole number)');
+
+    // The loose layers that declare a z in the range adopt into the group of
+    // that z; the rest stay where they are — out of range for another run,
+    // or declaring no z, for good.
+    const adopted = new Map();
+    for (const { layer, z } of found.loose) {
+        if (z < from || z > to) {
+            summary.skipped.push(describe(layer) + ' (its z ' + z + ' is outside ' + from + '..' + to + ')');
+            continue;
+        }
+        if (!adopted.has(z))
+            adopted.set(z, []);
+        adopted.get(z).push(layer);
+    }
 
     for (let z = from; z <= to; z++) {
         let group = found.groups.get(z);
@@ -344,25 +390,28 @@ function reconcileZLevels(map, from, to, summary) {
         }
         repairGroup(group, z, summary, created);
 
-        let tileLayer = found.tileLayers.get(z);
-        if (tileLayer === undefined) {
-            tileLayer = new TileLayer(canonicalName('tile', z));
+        // Adopted layers join after the group's existing children; a loose
+        // layer keeps its tiles and objects, only its z moves to the group.
+        for (const layer of adopted.get(z) || []) {
+            moveToGroupZ(layer, summary);
+            placeInGroup(group, layer, group.layers.length, summary);
+        }
+
+        // A Z Level group needs at least one tile layer: when adoption left
+        // it without, a defaulted one is created at the bottom of the group.
+        if (!group.layers.some((layer) => layer.isTileLayer)) {
+            const tileLayer = new TileLayer(canonicalName('tile', z));
             // A tile layer added to a group is not sized to the map, unlike
             // one added to the map itself (EditableMap::insertLayerAt).
             tileLayer.size = Qt.size(map.width, map.height);
             summary.created.push(describe(tileLayer) + ' (' + map.width + 'x' + map.height + ')');
-        } else {
-            moveToGroupZ(tileLayer, summary);
+            placeInGroup(group, tileLayer, 0, summary);
         }
-        let objectLayer = found.objectLayers.get(z);
-        if (objectLayer === undefined) {
-            objectLayer = new ObjectGroup(canonicalName('object', z));
+        if (!group.layers.some((layer) => layer.isObjectLayer)) {
+            const objectLayer = new ObjectGroup(canonicalName('object', z));
             summary.created.push(describe(objectLayer));
-        } else {
-            moveToGroupZ(objectLayer, summary);
+            placeInGroup(group, objectLayer, group.layers.length, summary);
         }
-        placeInGroup(group, tileLayer, 0, summary);
-        placeInGroup(group, objectLayer, 1, summary);
     }
 
     orderZLevelGroups(map, summary);
@@ -506,46 +555,69 @@ function makeZLevels() {
 
 // ===== Next / Previous Z Level =====
 
-// The layer named `name` of kind `kind`: among the children of the Z Level
-// group of that z when there is one, else anywhere in the map.
-function findCanonical(map, kind, z) {
-    const name = canonicalName(kind, z);
-    const group = inventory(map).groups.get(z);
-    if (group !== undefined) {
-        for (const layer of group.layers) {
-            if (layer.name === name && isOfKind(layer, kind))
-                return layer;
-        }
-    }
-    let found = null;
-    walkLayers(map.layers, null, (layer) => {
-        if (found === null && layer.name === name && isOfKind(layer, kind))
-            found = layer;
-    });
-    return found;
+// The Z Level group `layer` sits in, or null for none: the nearest ancestor
+// group the layout calls a Z Level. Nested groups are off-convention, but
+// the game reads them, so stepping still works from within one.
+function zLevelGroupOf(layer) {
+    let parent = layer.parentLayer;
+    while (parent !== null && !isZLevelGroup(parent))
+        parent = parent.parentLayer;
+    return parent;
 }
 
-// Selects the tile or object layer of the Z Level `delta` away from the
-// current one, when the current layer is a canonical `Tile Layer {z}` or
-// `Object Layer {z}` and the target exists; logs and does nothing otherwise.
+// Selects the tile or object layer one Z Level `delta` away, keeping the
+// layer's place among its kind: the first tile layer of one z steps to the
+// first tile layer of the destination z, the second to the second, clamped
+// to how many the destination group actually has. Nothing here reads names —
+// a Z Level group may hold any number of tile layers — a layer steps by its
+// kind, its group, and its index. Logs and does nothing when the selection
+// is not a tile or object layer in a Z Level group, or the destination has
+// nothing of the kind to select.
 function stepZLevel(map, delta) {
     const current = map.currentLayer;
     if (current === null) {
-        tiled.log('jms: Select a "Tile Layer {z}" or "Object Layer {z}" to step through Z Levels.');
+        tiled.log('jms: Select a tile or object layer to step through Z Levels.');
         return;
     }
-    const here = parseCanonicalName(current.name);
-    if (here === null || here.kind === 'group' || !isOfKind(current, here.kind)) {
-        tiled.log('jms: ' + describeIn(current) + ' is not a "Tile Layer {z}" or "Object Layer {z}"; nothing to step from.');
+    const kind = current.isTileLayer ? 'tile' : (current.isObjectLayer ? 'object' : null);
+    if (kind === null) {
+        tiled.log('jms: ' + describeIn(current) + ' is not a tile or object layer; nothing to step from.');
         return;
     }
 
-    const target = findCanonical(map, here.kind, here.z + delta);
-    if (target === null) {
-        tiled.log('jms: There is no "' + canonicalName(here.kind, here.z + delta) + '" in this map.');
+    const from = zLevelGroupOf(current);
+    if (from === null) {
+        tiled.log('jms: ' + describeIn(current) + ' is not in a Z Level group; nothing to step from.');
         return;
     }
-    map.currentLayer = target;
+    const fromZ = zLevelZ(from);
+    if (fromZ === null) {
+        tiled.log('jms: ' + describe(from) + ': its z property cannot be read; nothing to step from.');
+        return;
+    }
+
+    // The layer's place among the same-kind layers of its parent (the Z
+    // Level group itself, unless it sits in a nested group).
+    const parent = current.parentLayer;
+    const siblings = parent.layers.filter((layer) => isOfKind(layer, kind));
+    let at = siblings.findIndex((layer) => layer === current
+                                           || (current.id !== 0 && layer.id === current.id));
+    if (at === -1)
+        at = 0;
+
+    const toZ = fromZ + delta;
+    const to = inventory(map).groups.get(toZ);
+    if (to === undefined) {
+        tiled.log('jms: There is no Z Level ' + toZ + ' group in this map.');
+        return;
+    }
+    const candidates = to.layers.filter((layer) => isOfKind(layer, kind));
+    if (candidates.length === 0) {
+        tiled.log('jms: ' + describe(to) + ' has no '
+                  + (kind === 'tile' ? 'tile' : 'object') + ' layer to step to.');
+        return;
+    }
+    map.currentLayer = candidates[Math.min(at, candidates.length - 1)];
 }
 
 function nextZLevel() {
@@ -601,9 +673,9 @@ function checkTilesets(map, issues) {
     }
 }
 
-// The tiles of a tile layer: none rotated, and every tileset tile they use
-// either without a class or a TileType whose read members are of the class
-// the game expects (parse.rs `add_tiles`, classes.rs `TileType::parse`).
+// The tiles of a tile layer: none rotated. A tileset tile's class, members
+// and render category are checked once per tileset tile
+// (checkTilesetTiles), like the loader reads them before the layers.
 function checkTiles(layer, z, issues) {
     for (const rect of layer.region().rects) {
         for (let y = rect.y; y < rect.y + rect.height; y++) {
@@ -618,17 +690,6 @@ function checkTiles(layer, z, issues) {
                     issues.add(errorIssue(at + ': rotated tiles are not supported'));
                 else if (cell.rotatedHexagonal120)
                     issues.add(warningIssue(at + ': rotated 120°, a flag the game cannot read; it loads another tile there'));
-
-                const tile = layer.tileAt(x, y);
-                if (tile === null)
-                    continue;
-                if (tile.className !== '' && tile.className !== TILE_TYPE_CLASS) {
-                    issues.add(errorIssue(at + ': its tileset tile ' + tile.id + ' has class "' + tile.className
-                                          + '", which is not supported; it must have no class or "' + TILE_TYPE_CLASS + '"'));
-                    continue;
-                }
-                if (tile.className === TILE_TYPE_CLASS)
-                    checkTileTypeMembers(tile, at, issues);
             }
         }
     }
@@ -642,10 +703,76 @@ function checkTileTypeMembers(tile, at, issues) {
         const expected = TILE_TYPE_MEMBERS[member];
         const found = (value !== null && typeof value === 'object') ? value.typeName : undefined;
         if (found !== expected)
-            issues.add(errorIssue(at + ': its tileset tile ' + tile.id + ' has property "' + member + '" of '
+            issues.add(errorIssue(at + ' has property "' + member + '" of '
                                   + (found === undefined ? 'no class' : 'class "' + found + '"')
                                   + ', expected "' + expected + '"'));
     }
+}
+
+// Every tileset tile, checked like the loader reads them before the layers
+// (parse.rs `parse_map`): its class, the classes of the TileType members it
+// declares, and that it fits one of the game's render categories
+// (classes.rs `TileType::category`, Tiled Editor.md §Category).
+function checkTilesetTiles(map, issues) {
+    for (const tileset of map.tilesets) {
+        for (let id = 0; id < tileset.tileCount; id++) {
+            const tile = tileset.tile(id);
+            if (tile === null)
+                continue;
+            const at = 'Tileset "' + tileset.name + '" tile ' + id;
+            if (tile.className !== '' && tile.className !== TILE_TYPE_CLASS) {
+                issues.add(errorIssue(at + ' has class "' + tile.className
+                                      + '", which is not supported; it must have no class or "' + TILE_TYPE_CLASS + '"'));
+                continue;
+            }
+            checkTileTypeMembers(tile, at, issues);
+            if (tileCategory(tile) === null)
+                issues.add(errorIssue(at + ' fits no tile category: a free tile must not block edges on both its north and south sides (Tiled Editor.md §Category)'));
+        }
+    }
+}
+
+// The variant a tileset tile's class-typed property holds: the member's
+// `:variant` when set — Tiled leaves it out at the enum's default, Free —
+// and Free for a property of no usable value, like the loader's read falls
+// back on the enum's default. A class value reaches scripts as a
+// PropertyValue whose `value` holds the members, and the exported enums
+// store their variants as strings.
+function tilePropertyVariant(tile, member) {
+    const property = tile.property(member);
+    if (property === null || typeof property !== 'object')
+        return 'Free';
+    const members = property.value;
+    if (members === null || typeof members !== 'object')
+        return 'Free';
+    const variant = members[':variant'];
+    return variant === undefined ? 'Free' : String(variant);
+}
+
+// The game's render category of a tileset tile (classes.rs
+// `TileType::category`): 'north', 'south', 'decoration' or 'obstacle' — or
+// null when the tile fits none.
+function tileCategory(tile) {
+    if (tile.className !== TILE_TYPE_CLASS)
+        return 'obstacle'; // No class: the defaults, which are solid.
+    const state = tile.property('state') === undefined
+                  ? 'Solid' // No property at all: the field's default.
+                  : tilePropertyVariant(tile, 'state');
+    // A variant the TileState enum no longer has falls back on its default,
+    // Free, as the loader's read does.
+    if (state === 'Solid' || state === 'Obstructed')
+        return 'obstacle';
+    const northBlocked = ['north_west', 'north', 'north_east']
+        .some((member) => tilePropertyVariant(tile, member) === 'Blocked');
+    const southBlocked = ['south_west', 'south', 'south_east']
+        .some((member) => tilePropertyVariant(tile, member) === 'Blocked');
+    if (northBlocked && southBlocked)
+        return null;
+    if (northBlocked)
+        return 'north';
+    if (southBlocked)
+        return 'south';
+    return 'decoration';
 }
 
 // The Tiled tile the world origin sits on for a map `width` by `height`
@@ -700,8 +827,6 @@ function newStructureState() {
     return {
         // Top-level groups of class LayerType, in document order.
         zGroups: [],
-        // Every canonical tile/object layer, by name.
-        canonical: new Map(),
     };
 }
 
@@ -709,54 +834,31 @@ function newStructureState() {
 function checkConventions(map, layer, parent, state, issues) {
     const where = describeIn(layer);
     const classed = layer.className === LAYER_TYPE_CLASS;
-    const legacy = layer.name.slice(-LEGACY_SUFFIX.length) === LEGACY_SUFFIX;
     // 0 when the z is unreadable: that error is already reported.
     const ownZ = readLayerZ(layer).z;
     const z = ownZ === undefined ? 0 : ownZ;
 
-    if (legacy)
-        issues.add(warningIssue(where + ': a legacy front layer, which is deprecated; draw on the next Z Level\'s tile layer instead'));
-
     // A Z Level group is itself a top-level LayerType layer: that is the
-    // layout. Any other one belongs in a group.
+    // layout. A LayerType tile or object layer loose at the top level is
+    // exactly what Make Z Levels adopts. A group of no class at the top
+    // level is nothing to the game but a place its children read from —
+    // free for organizing metadata in the editor, and warned about only
+    // through what it holds.
     if (parent === null && classed && !layer.isGroupLayer)
-        issues.add(warningIssue(where + ': a LayerType layer outside any group; Make Z Levels for '
-                                + z + ' moves it into "' + canonicalName('group', z) + '"'));
+        issues.add(warningIssue(where + ': a LayerType layer outside any Z Level group; Make Z Levels for '
+                                + z + ' adopts it into the Z Level group at that z'));
 
-    if (parent === null && layer.isGroupLayer && layer.className === '' && isZLevelGroup(layer))
-        issues.add(warningIssue(where + ': named as a Z Level group but without the class, so the game reads it at z 0; Make Z Levels repairs it'));
-
-    if (parent === null && (layer.isTileLayer || layer.isObjectLayer) && layer.className === '') {
-        const canonical = parseCanonicalName(layer.name);
-        const belongsTo = canonical !== null && isOfKind(layer, canonical.kind) ? canonical.z : null;
-        issues.add(warningIssue(where + ': outside any Z Level group, so the game reads it at z 0'
-                                + (belongsTo !== null ? '; Make Z Levels for ' + belongsTo + ' moves it into "' + canonicalName('group', belongsTo) + '"'
-                                                      : '; name it "' + canonicalName(layer.isTileLayer ? 'tile' : 'object', 0) + '" and run Make Z Levels')));
-    }
+    if (parent === null && (layer.isTileLayer || layer.isObjectLayer) && layer.className === '')
+        issues.add(warningIssue(where + ': outside any Z Level group and declaring no z, so the game reads it at z 0'
+                                + '; give it the LayerType class and a z property for Make Z Levels to place it'));
 
     if (parent !== null && (layer.className !== '' || layer.property('z') !== undefined
                             || layer.offset.x !== 0 || layer.offset.y !== 0))
         issues.add(warningIssue(where + ': a child layer carrying its own class, z or offset; the game stacks that onto its group\'s z,'
                                 + ' but only Z Level groups should carry one'));
 
-    if (parent !== null && isZLevelGroup(parent) && !legacy) {
-        const parentZOwn = readLayerZ(parent).z;
-        const parentZ = parentZOwn === undefined ? 0 : parentZOwn;
-        const canonical = parseCanonicalName(layer.name);
-        if (canonical === null || canonical.kind === 'group' || !isOfKind(layer, canonical.kind) || canonical.z !== parentZ)
-            issues.add(warningIssue(where + ': not a canonical child of its Z Level group; expected "'
-                                    + canonicalName('tile', parentZ) + '" or "' + canonicalName('object', parentZ) + '"'));
-    }
-
     if (classed && parent === null && layer.isGroupLayer && ownZ !== undefined)
         state.zGroups.push({ layer: layer, z: ownZ });
-
-    const canonical = parseCanonicalName(layer.name);
-    if (canonical !== null && canonical.kind !== 'group' && isOfKind(layer, canonical.kind)) {
-        const layers = state.canonical.get(layer.name) || [];
-        layers.push(layer);
-        state.canonical.set(layer.name, layers);
-    }
 }
 
 // Checks `layer` and, recursively, its children: what the loader rejects,
@@ -802,8 +904,7 @@ function checkLayer(map, layer, parent, parentZ, state, issues) {
 }
 
 // The warnings that need the whole map: Z Level groups sharing a z or out
-// of order, groups missing a canonical child, and canonical names used by
-// more than one layer.
+// of order, and groups without any tile layer to hold.
 function checkStructure(state, issues) {
     const byZ = new Map();
     for (const entry of state.zGroups) {
@@ -814,12 +915,8 @@ function checkStructure(state, issues) {
         else
             byZ.set(entry.z, entry.layer);
 
-        for (const kind of ['tile', 'object']) {
-            const name = canonicalName(kind, entry.z);
-            const present = entry.layer.layers.some((child) => child.name === name && isOfKind(child, kind));
-            if (!present)
-                issues.add(warningIssue(describe(entry.layer) + ': has no "' + name + '"; Make Z Levels creates it'));
-        }
+        if (!entry.layer.layers.some((child) => child.isTileLayer))
+            issues.add(warningIssue(describe(entry.layer) + ': has no tile layer; Make Z Levels creates one'));
     }
 
     const ascending = state.zGroups.every((entry, i) => i === 0 || state.zGroups[i - 1].z <= entry.z);
@@ -827,14 +924,6 @@ function checkStructure(state, issues) {
         issues.add(warningIssue('Z Level groups are not in ascending z order, bottom to top: '
                                 + state.zGroups.map((entry) => entry.layer.name).join(', ')
                                 + '; Make Z Levels reorders them'));
-
-    for (const entry of state.canonical) {
-        const name = entry[0];
-        const layers = entry[1];
-        if (layers.length > 1)
-            issues.add(warningIssue('"' + name + '" is the name of ' + layers.length + ' layers: '
-                                    + layers.map(describeIn).join(', ')));
-    }
 }
 
 // Collects issues up to MAX_ISSUES, counting the rest.
@@ -859,6 +948,7 @@ function validateMap() {
     const issues = newIssues();
     checkGeometry(map, issues);
     checkTilesets(map, issues);
+    checkTilesetTiles(map, issues);
     const state = newStructureState();
     for (const layer of map.layers)
         checkLayer(map, layer, null, 0, state, issues);

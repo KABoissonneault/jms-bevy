@@ -233,6 +233,28 @@ impl TileType {
         }
     }
 
+    /// The render category of this tile type (`Tiled Editor.md` §Category),
+    /// or `None` when it fits none: a free tile blocking edges on both its
+    /// north and south sides is questionable data the map is rejected for.
+    pub(crate) fn category(self) -> Option<TileCategory> {
+        if self.state != TileState::Free {
+            return Some(TileCategory::Obstacle);
+        }
+        let north_blocked = [self.north_west, self.north, self.north_east]
+            .into_iter()
+            .any(|edge| edge == EdgeState::Blocked);
+        let south_blocked = [self.south_west, self.south, self.south_east]
+            .into_iter()
+            .any(|edge| edge == EdgeState::Blocked);
+        match (north_blocked, south_blocked) {
+            // A wall running both ways is no wall the game knows.
+            (true, true) => None,
+            (true, false) => Some(TileCategory::NorthWall),
+            (false, true) => Some(TileCategory::SouthWall),
+            (false, false) => Some(TileCategory::Decoration),
+        }
+    }
+
     /// The default state of this tile's `direction` edge.
     pub(crate) fn edge(self, direction: Direction) -> EdgeState {
         match direction {
@@ -244,6 +266,27 @@ impl TileType {
             Direction::SouthEast => self.south_east,
         }
     }
+}
+
+/// Where a tileset tile's sprite draws among those stacked on its hexagon,
+/// derived from its [`TileType`] (`Tiled Editor.md` §Category). The variants
+/// are ordered as the categories render, bottom first: a north wall behind a
+/// decoration behind whatever sits at no offset behind a south wall. An
+/// obstacle is not stood on and overlaps nothing, so its exact place among
+/// the rest does not matter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum TileCategory {
+    /// Free, every south edge free, some north edge blocked: draws behind
+    /// everything overlapping it.
+    NorthWall,
+    /// Free, every edge free: draws above a north wall and below anything
+    /// else on its hexagon.
+    Decoration,
+    /// Not free: overlaps nothing on its hexagon, so it takes no offset.
+    Obstacle,
+    /// Free, every north edge free, some south edge blocked: draws above
+    /// everything overlapping it.
+    SouthWall,
 }
 
 /// The strictest of two tile states: blocked over free, and solid over
@@ -442,6 +485,45 @@ mod tests {
             ..FREE
         };
         assert_eq!(obstructed.with_solid_edges(), obstructed);
+    }
+
+    #[test]
+    fn tiles_are_categorized_by_what_they_block() {
+        // Not free, whatever its edges say: an obstacle.
+        for state in [TileState::Solid, TileState::Obstructed] {
+            let obstacle = TileType {
+                state,
+                north: EdgeState::Blocked,
+                ..FREE
+            };
+            assert_eq!(obstacle.category(), Some(TileCategory::Obstacle));
+        }
+
+        // Free, all south edges free, some north edge blocked.
+        let north_wall = TileType {
+            north: EdgeState::Blocked,
+            ..FREE
+        };
+        assert_eq!(north_wall.category(), Some(TileCategory::NorthWall));
+
+        // Free, all north edges free, some south edge blocked.
+        let south_wall = TileType {
+            south_east: EdgeState::Blocked,
+            ..FREE
+        };
+        assert_eq!(south_wall.category(), Some(TileCategory::SouthWall));
+
+        // Free, every edge free.
+        assert_eq!(FREE.category(), Some(TileCategory::Decoration));
+
+        // Free while blocking edges on both sides fits no category.
+        let both = north_wall.merged_with(south_wall);
+        assert_eq!(both.category(), None);
+
+        // The categories order as they render.
+        assert!(TileCategory::NorthWall < TileCategory::Decoration);
+        assert!(TileCategory::Decoration < TileCategory::Obstacle);
+        assert!(TileCategory::Obstacle < TileCategory::SouthWall);
     }
 
     #[test]
