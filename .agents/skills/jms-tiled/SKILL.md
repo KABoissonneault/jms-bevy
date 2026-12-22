@@ -32,6 +32,9 @@ plugin's parse (`validate_map`): a map with a layer off its z, an unknown layer
 or tile class, a rotated tile, or an off-lattice point does not load at all —
 the asset server reports the error and whatever was already spawned stays.
 Only what is merely unread (an unknown property) is warned about and skipped.
+The editor-side twin of these rules is Tiled's `Validate Map` command
+(`assets/tiled/extensions/jms-layers.js`); when `validate_map` or the loader's
+rules change, update that extension's checks in the same change.
 
 ## Import conventions (`plugins/tiling/`)
 

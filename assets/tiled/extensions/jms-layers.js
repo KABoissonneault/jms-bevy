@@ -39,7 +39,8 @@
 //
 // Validate Map mirrors the loader (`src/third_party/tiled.rs`,
 // `src/plugins/tiling/parse.rs` and `classes.rs`): an [error] means the game
-// will not load the map, a [warning] that it loads it off-convention. Point
+// will not load the map, a [warning] that it loads it off-convention. Keep
+// these checks in sync when the loader's rules change. Point
 // objects are checked against the loader's lattice from their raw pixel
 // position — the offsets of the groups above an object layer are the rise of
 // their z, not a move on the grid, and do not enter, as in the loader.
